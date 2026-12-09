@@ -22,8 +22,13 @@ public final class AnimatedMojangConfig {
     public static final float holdSeconds;
     public static final boolean overrideColors;
     public static final String customLogo;
+    public static final String customFrameDir;
+    public static final int customFrameCount;
+    public static final String customSheet;
+    public static final int customSheetColumns;
+    public static final int customSheetRows;
+    public static final int frameCacheSize;
     public static final String scrambleMode;
-    public static final float animationSeconds;
     public static final int scrambleTileSize;
     public static final float scrambleStrength;
     public static final boolean scrambleRotation;
@@ -55,11 +60,42 @@ public final class AnimatedMojangConfig {
 
         customLogo = cfg.getString(
             "custom_logo", CATEGORY, "",
-            "Optional image to use instead of the built-in Mojang frames."
+            "Optional single image used instead of the built-in Mojang frames."
                 + "\nUse 'config:my_logo.png' for config/customloadingscreen/my_logo.png,"
                 + "\nor 'modid:textures/path.png' for an image inside a resource pack."
-                + "\nThe image is cut into scrambled pieces that reassemble over the animation."
+                + "\nOnly used when no custom frame sequence or sprite sheet is configured below."
         );
+        customFrameDir = cfg.getString(
+            "custom_frame_dir", CATEGORY, "",
+            "Optional directory containing a custom animation frame sequence."
+                + "\nFrames must be named frame_0001.png, frame_0002.png, ... (1-based, 4 digits)."
+                + "\nUse 'config:my_frames' for config/customloadingscreen/my_frames/, or 'modid:textures/my_frames'."
+                + "\nWhen set, this takes priority over custom_sheet and custom_logo."
+        );
+        customFrameCount = cfg.getInt(
+            "custom_frame_count", CATEGORY, 0, 0, 512,
+            "Number of frames in custom_frame_dir or custom_sheet. 0 disables custom frames."
+        );
+        customSheet = cfg.getString(
+            "custom_sheet", CATEGORY, "",
+            "Optional sprite sheet containing the custom animation frames, laid out left-to-right, top-to-bottom."
+                + "\nUse 'config:my_sheet.png' or 'modid:textures/my_sheet.png'."
+                + "\nIgnored when custom_frame_dir is set."
+        );
+        customSheetColumns = cfg.getInt(
+            "custom_sheet_columns", CATEGORY, 1, 1, 256, "Number of columns in custom_sheet."
+        );
+        customSheetRows = cfg.getInt(
+            "custom_sheet_rows", CATEGORY, 1, 1, 256, "Number of rows in custom_sheet."
+        );
+        frameCacheSize = cfg.getInt(
+            "frame_cache_size", CATEGORY, 16, 0, 512,
+            "Maximum number of animation frame textures kept loaded at once."
+                + "\nLower values use less VRAM but may load frames while the animation plays."
+                + "\nSet to 0 to preload and keep every frame, exactly like the original mod (about 400 MB for the"
+                + " built-in 79 frames)."
+        );
+
         scrambleMode = ScrambleRenderer.sanitiseMode(
             cfg.getString(
                 "scramble_mode", CATEGORY, "tiles",
@@ -67,26 +103,21 @@ public final class AnimatedMojangConfig {
             )
         );
 
-        Property animation = cfg.get(
-            CATEGORY, "reassemble_seconds", 3.16, "How long (in seconds) the logo takes to fully reassemble."
-        );
-        animationSeconds = (float) clamp(animation.getDouble(3.16), 0.5, 10.0);
-
         scrambleTileSize = Math.max(4, Math.min(64, cfg.getInt(
             "scramble_tile_size", CATEGORY, 16, 4, 64, "The size (in GUI pixels) of each scrambled tile or scanline."
         )));
 
-        Property strength = cfg.get(CATEGORY, "scramble_strength", 0.6, "How far the scrambled pieces fly out.");
-        scrambleStrength = (float) clamp(strength.getDouble(0.6), 0.0, 2.0);
+        Property strength = cfg.get(CATEGORY, "scramble_strength", 0.12, "How far the scrambled pieces fly out.");
+        scrambleStrength = (float) clamp(strength.getDouble(0.12), 0.0, 2.0);
 
         scrambleRotation = cfg.getBoolean(
-            "scramble_rotation", CATEGORY, true, "Randomly rotate tiles while they are scrambled."
+            "scramble_rotation", CATEGORY, false, "Randomly rotate tiles while they are scrambled."
         );
 
         Property stagger = cfg.get(
-            CATEGORY, "scramble_stagger", 0.4, "How spread out the per-piece reassembly delays are (0 to 0.9)."
+            CATEGORY, "scramble_stagger", 0.25, "How spread out the per-piece reassembly delays are (0 to 0.9)."
         );
-        scrambleStagger = (float) clamp(stagger.getDouble(0.4), 0.0, 0.9);
+        scrambleStagger = (float) clamp(stagger.getDouble(0.25), 0.0, 0.9);
 
         scrambleSeed = cfg.getInt(
             "scramble_seed", CATEGORY, 0, -999999, 999999, "Random seed for the scramble pattern. Change for a different look."

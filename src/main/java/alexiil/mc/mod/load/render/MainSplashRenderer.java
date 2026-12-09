@@ -42,6 +42,9 @@ public class MainSplashRenderer {
     private static long diff;
     private static volatile boolean reachedConstruct = false;
     private static volatile boolean finishedLoading = false;
+    /** Set when the custom splash rendering fails (for example because of a broken third-party GL hook). */
+    private static volatile boolean renderFailed = false;
+    private static boolean renderErrorLogged = false;
 
     private static final String SPLASH_ANIMATION_CLASS_NAME = "pl.asie.splashanimation.SplashAnimationRenderer";
 
@@ -210,17 +213,30 @@ public class MainSplashRenderer {
             GL11.glLoadIdentity();
 
             diff = System.currentTimeMillis() - start;
-            if (diff < 2500 || !reachedConstruct) {
-                renderMojangFrame();
-            } else if (!finishedLoading) {
-                int splashAnimationStage = getSplashAnimationStage();
-                if (splashAnimationStage >= 3) {
-                    renderFrame();
-                } else {
-                    invokeSplashAnimationRun();
+            if (renderFailed) {
+                if (finishedLoading) {
+                    transitionOutDone = true;
                 }
             } else {
-                transitionOutDone = renderTransitionFrame();
+                try {
+                    if (diff < 2500 || !reachedConstruct) {
+                        renderMojangFrame();
+                    } else if (!finishedLoading) {
+                        int splashAnimationStage = getSplashAnimationStage();
+                        if (splashAnimationStage >= 3) {
+                            renderFrame();
+                        } else {
+                            invokeSplashAnimationRun();
+                        }
+                    } else {
+                        transitionOutDone = renderTransitionFrame();
+                    }
+                } catch (Throwable t) {
+                    handleRenderFailure(t);
+                    if (finishedLoading) {
+                        transitionOutDone = true;
+                    }
+                }
             }
 
             // GL11.glPushMatrix();
@@ -270,10 +286,30 @@ public class MainSplashRenderer {
         }
         LongTermProgressTracker.save(SingleProgressBarTracker.getProgressSections());
         if (enableCustom) {
-            ClsManager.finish();
+            try {
+                ClsManager.finish();
+            } catch (Throwable t) {
+                handleRenderFailure(t);
+            }
         }
-        clearGL();
-        invokeSplashAnimationFinish();
+        try {
+            clearGL();
+        } catch (Throwable t) {
+            handleRenderFailure(t);
+        }
+        try {
+            invokeSplashAnimationFinish();
+        } catch (Throwable t) {
+            handleRenderFailure(t);
+        }
+    }
+
+    private static void handleRenderFailure(Throwable throwable) {
+        renderFailed = true;
+        if (!renderErrorLogged) {
+            renderErrorLogged = true;
+            CLSLog.warn("The custom splash screen failed to render; skipping the rest of the custom splash.", throwable);
+        }
     }
 
     private static void renderMojangFrame() {

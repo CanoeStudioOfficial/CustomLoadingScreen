@@ -28,6 +28,7 @@ public class ClsPlugin implements IFMLLoadingPlugin {
 
     @Override
     public void injectData(Map<String, Object> data) {
+        warmUpAngelicaGlClasses();
         if (!Translation.scanUrlsForTranslations()) {
             File coremodLocation = (File) data.get("coremodLocation");
             if (coremodLocation == null) {
@@ -44,5 +45,31 @@ public class ClsPlugin implements IFMLLoadingPlugin {
     @Override
     public String getAccessTransformerClass() {
         return null;
+    }
+
+    /** Works around a class loading race between the splash thread and the main thread when Angelica's GL state
+     * manager lazily defines its streaming classes. Defining them here, before the splash thread starts, avoids the
+     * ConcurrentModificationException inside ChickenASM that would otherwise crash the splash thread. */
+    private static void warmUpAngelicaGlClasses() {
+        String[] classNames = {
+            "com.gtnewhorizons.angelica.glsm.GLStateManager",
+            "com.gtnewhorizons.angelica.glsm.GLSMDraws",
+            "com.gtnewhorizons.angelica.glsm.GLSMBuffers",
+            "com.gtnewhorizons.angelica.glsm.ffp.FfpExtendedAttribs",
+            "com.gtnewhorizons.angelica.glsm.ffp.FfpExtendedAttribs$Key",
+            "com.gtnewhorizons.angelica.glsm.streaming.GlStreamingRing",
+            "com.gtnewhorizons.angelica.glsm.streaming.PersistentStreamingBuffer",
+            "com.gtnewhorizons.angelica.glsm.streaming.TessellatorStreamingDrawer"
+        };
+        ClassLoader loader = ClsPlugin.class.getClassLoader();
+        for (String name : classNames) {
+            try {
+                // Only define the class (running transformers); do not run any static initialiser that may need a GL
+                // context.
+                Class.forName(name, false, loader);
+            } catch (Throwable ignored) {
+                // Angelica (or one of these classes) is not installed; nothing to do.
+            }
+        }
     }
 }

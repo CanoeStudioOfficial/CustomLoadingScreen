@@ -111,9 +111,9 @@ public final class ScrambleRenderer {
 
                 double dx = (random(index, 11) * 2.0 - 1.0) * width * strength * (1.0 - eased);
                 double dy = (random(index, 12) * 2.0 - 1.0) * height * strength * (1.0 - eased);
-                float angle = rotation ? (float) ((random(index, 13) * 2.0 - 1.0) * 180.0 * (1.0 - eased)) : 0;
-                double scale = 1.0 + (random(index, 14) * 0.8 - 0.4) * (1.0 - eased);
-                float startAlpha = (float) (0.25 + 0.75 * random(index, 15));
+                // Keep any optional rotation subtle instead of the previous full 180 degrees.
+                float angle = rotation ? (float) ((random(index, 13) * 2.0 - 1.0) * 40.0 * (1.0 - eased)) : 0;
+                float startAlpha = (float) (0.6 + 0.4 * random(index, 15));
                 float tileAlpha = alpha * (startAlpha + (1.0F - startAlpha) * eased);
                 if (tileAlpha <= 0.01F) {
                     continue;
@@ -129,7 +129,6 @@ public final class ScrambleRenderer {
                 if (angle != 0) {
                     GL11.glRotated(angle, 0, 0, 1);
                 }
-                GL11.glScaled(scale, scale, 1);
                 GL11.glTranslated(-centerX, -centerY, 0);
                 GL11.glColor4f(1, 1, 1, tileAlpha);
 
@@ -152,8 +151,8 @@ public final class ScrambleRenderer {
         for (int line = 0; line < lines; line++) {
             float eased = ease(tileProgress(line, progress, stagger));
             double dx = (random(line, 21) * 2.0 - 1.0) * width * strength * 0.5 * (1.0 - eased);
-            double dy = (random(line, 22) * 2.0 - 1.0) * lineHeight * 0.6 * (1.0 - eased);
-            float startAlpha = (float) (0.35 + 0.65 * random(line, 23));
+            double dy = (random(line, 22) * 2.0 - 1.0) * lineHeight * 0.25 * (1.0 - eased);
+            float startAlpha = (float) (0.6 + 0.4 * random(line, 23));
             float lineAlpha = alpha * (startAlpha + (1.0F - startAlpha) * eased);
             if (lineAlpha <= 0.01F) {
                 continue;
@@ -222,8 +221,13 @@ public final class ScrambleRenderer {
     }
 
     private static float ease(float value) {
-        float inverse = 1.0F - clamp01(value);
-        return 1.0F - inverse * inverse * inverse;
+        float t = clamp01(value);
+        // Gentle acceleration and deceleration, matching the softer feel of the original frame animation.
+        if (t < 0.5F) {
+            return 4.0F * t * t * t;
+        }
+        float inverse = -2.0F * t + 2.0F;
+        return 1.0F - inverse * inverse * inverse / 2.0F;
     }
 
     private static float clamp01(float value) {
