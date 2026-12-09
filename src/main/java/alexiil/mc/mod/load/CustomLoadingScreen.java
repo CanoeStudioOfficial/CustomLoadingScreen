@@ -20,6 +20,7 @@ import net.minecraftforge.fml.common.event.FMLPreInitializationEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 
 import alexiil.mc.mod.load.frame.FrameDisplayer;
+import alexiil.mc.mod.load.mojang.AnimatedMojangConfig;
 import alexiil.mc.mod.load.render.MainSplashRenderer;
 
 @Mod(
@@ -125,6 +126,10 @@ public class CustomLoadingScreen {
         if (CONFIG.hasChanged()) {
             CONFIG.save();
         }
+
+        // Create the animated_mojang config category up-front so it is visible in the config GUI even when the
+        // animated loading screen isn't currently selected.
+        AnimatedMojangConfig.initialize();
 
         File clsRoot = new File("./config/customloadingscreen/");
 

@@ -18,6 +18,7 @@ import net.minecraft.util.SoundEvent;
 import alexiil.mc.mod.load.CLSLog;
 import alexiil.mc.mod.load.baked.BakedRender;
 import alexiil.mc.mod.load.mojang.AnimatedMojangConfig;
+import alexiil.mc.mod.load.mojang.ScrambleRenderer;
 import alexiil.mc.mod.load.render.ClsTexture;
 import alexiil.mc.mod.load.render.MinecraftDisplayerRenderer;
 import alexiil.mc.mod.load.render.TextureLoader;
@@ -37,9 +38,6 @@ public class BakedMojangRender extends BakedRender {
     private static final int FRAME_COUNT = 79;
     private static final int FRAME_FPS = 25;
     private static final float FADE_IN = 0.3F;
-    private static final float ANIMATION_DURATION = FRAME_COUNT / (float) FRAME_FPS;
-    private static final float STUDIOS_FADE_START = ANIMATION_DURATION + 0.2F;
-    private static final float STUDIOS_FADE_END = ANIMATION_DURATION + 0.6F;
     /** Extra time the last animation state is kept before it hands back to the (static) loading screen. */
     private static final float FINISH_DELAY = 1.0F;
     /** The number of frame textures that are kept uploaded at once. */
@@ -68,6 +66,8 @@ public class BakedMojangRender extends BakedRender {
     private final INodeDouble percentage;
     private final INodeDouble screenWidth;
     private final INodeDouble screenHeight;
+    /** Non-null when a custom_logo is configured, in which case the image is scrambled procedurally. */
+    private final ScrambleRenderer customLogo;
 
     private final Tessellator tessellator = new Tessellator(0x100);
     private final Deque<ResourceLocation> loadedFrames = new ArrayDeque<ResourceLocation>();
@@ -84,6 +84,25 @@ public class BakedMojangRender extends BakedRender {
         percentage = GenericExpressionCompiler.compileExpressionDouble("percentage", context);
         screenWidth = GenericExpressionCompiler.compileExpressionDouble("screen_width", context);
         screenHeight = GenericExpressionCompiler.compileExpressionDouble("screen_height", context);
+        customLogo = createCustomLogo();
+    }
+
+    private static ScrambleRenderer createCustomLogo() {
+        String path = AnimatedMojangConfig.customLogo;
+        if (path == null || path.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            return new ScrambleRenderer(
+                new ResourceLocation(path.trim()), AnimatedMojangConfig.scrambleMode,
+                AnimatedMojangConfig.scrambleRotation, AnimatedMojangConfig.scrambleSeed
+            );
+        } catch (RuntimeException e) {
+            CLSLog.warn(
+                "Invalid custom_logo '" + path + "' in the animated_mojang config, using the built-in frames instead.", e
+            );
+            return null;
+        }
     }
 
     @Override
@@ -118,7 +137,8 @@ public class BakedMojangRender extends BakedRender {
             firstRenderTime = timeValue;
         }
         double localTime = Math.max(0.0, timeValue - firstRenderTime);
-        float cycle = STUDIOS_FADE_END + AnimatedMojangConfig.holdSeconds + FINISH_DELAY;
+        float animDuration = AnimatedMojangConfig.animationSeconds;
+        float cycle = animDuration + 0.6F + AnimatedMojangConfig.holdSeconds + FINISH_DELAY;
 
         if (AnimatedMojangConfig.onlyPlayOnce && hasPlayedOnce) {
             drawStudios(renderer, width, height, 1.0F);
@@ -142,15 +162,38 @@ public class BakedMojangRender extends BakedRender {
             soundPlayedForCycle = tryPlayStartupSound();
         }
 
-        drawLogo(renderer, width, height, cycleTime);
-        drawStudios(renderer, width, height, getStudiosOpacity(cycleTime));
+        drawLogo(renderer, width, height, cycleTime, animDuration);
+        drawStudios(renderer, width, height, getStudiosOpacity(cycleTime, animDuration));
     }
 
-    private void drawLogo(MinecraftDisplayerRenderer renderer, double width, double height, float cycleTime) {
+    private void drawLogo(
+        MinecraftDisplayerRenderer renderer, double width, double height, float cycleTime, float animDuration
+    ) {
         float opacity = getLogoOpacity(cycleTime);
         if (opacity <= 0) {
             return;
         }
+
+        if (customLogo != null) {
+            double logoScale = Math.min(width * 0.75, height) * 0.24;
+            float aspect = customLogo.getAspect();
+            int renderHeight = (int) logoScale;
+            int renderWidth = (int) (renderHeight * aspect);
+            double maxWidth = width * 0.75;
+            if (renderWidth > maxWidth) {
+                renderWidth = (int) maxWidth;
+                renderHeight = (int) (renderWidth / aspect);
+            }
+            int x = (int) (width / 2.0 - renderWidth / 2.0);
+            int y = (int) ((height - 28) / 2.0 - renderHeight / 2.0);
+            float progress = animDuration <= FADE_IN ? 1F : (cycleTime - FADE_IN) / (animDuration - FADE_IN);
+            customLogo.render(
+                renderer, x, y, renderWidth, renderHeight, progress, opacity, AnimatedMojangConfig.scrambleTileSize,
+                AnimatedMojangConfig.scrambleStrength, AnimatedMojangConfig.scrambleStagger
+            );
+            return;
+        }
+
         double logoScale = Math.min(width * 0.75, height) * 0.24;
         int renderHeight = (int) logoScale;
         int renderWidth = (int) (renderHeight * LOGO_ASPECT);
@@ -158,7 +201,7 @@ public class BakedMojangRender extends BakedRender {
         int y = (int) ((height - 28) / 2.0 - renderHeight / 2.0);
 
         drawTexture(
-            renderer, FRAME_TEXTURES[getFrameIndex(cycleTime)], x, y, renderWidth, renderHeight,
+            renderer, FRAME_TEXTURES[getFrameIndex(cycleTime, animDuration)], x, y, renderWidth, renderHeight,
             AnimatedMojangConfig.getLogo(), opacity
         );
     }
@@ -315,15 +358,16 @@ public class BakedMojangRender extends BakedRender {
         return clamp01(cycleTime / FADE_IN);
     }
 
-    private static float getStudiosOpacity(float cycleTime) {
-        return clamp01((cycleTime - STUDIOS_FADE_START) / (STUDIOS_FADE_END - STUDIOS_FADE_START));
+    private static float getStudiosOpacity(float cycleTime, float animDuration) {
+        float start = animDuration + 0.2F;
+        return clamp01((cycleTime - start) / 0.4F);
     }
 
-    private static int getFrameIndex(float cycleTime) {
-        if (cycleTime <= FADE_IN) {
+    private static int getFrameIndex(float cycleTime, float animDuration) {
+        if (cycleTime <= FADE_IN || animDuration <= FADE_IN) {
             return 0;
         }
-        float progress = (cycleTime - FADE_IN) / (ANIMATION_DURATION - FADE_IN);
+        float progress = (cycleTime - FADE_IN) / (animDuration - FADE_IN);
         int index = (int) (progress * (FRAME_COUNT - 1));
         return Math.max(0, Math.min(FRAME_COUNT - 1, index));
     }
@@ -334,6 +378,7 @@ public class BakedMojangRender extends BakedRender {
 
     @Override
     public String getLocation() {
-        return "builtin/animated_mojang";
+        // This renderer loads its own textures, so there is no single texture for TextureAnimator to pre-scan.
+        return null;
     }
 }

@@ -21,6 +21,14 @@ public final class AnimatedMojangConfig {
     public static final boolean onlyPlayOnce;
     public static final float holdSeconds;
     public static final boolean overrideColors;
+    public static final String customLogo;
+    public static final String scrambleMode;
+    public static final float animationSeconds;
+    public static final int scrambleTileSize;
+    public static final float scrambleStrength;
+    public static final boolean scrambleRotation;
+    public static final float scrambleStagger;
+    public static final int scrambleSeed;
 
     private static final int CONFIGURED_BACKGROUND;
     private static final int CONFIGURED_BAR;
@@ -45,6 +53,45 @@ public final class AnimatedMojangConfig {
         );
         holdSeconds = (float) Math.max(0.0, Math.min(5.0, hold.getDouble(1.5)));
 
+        customLogo = cfg.getString(
+            "custom_logo", CATEGORY, "",
+            "Optional image to use instead of the built-in Mojang frames."
+                + "\nUse 'config:my_logo.png' for config/customloadingscreen/my_logo.png,"
+                + "\nor 'modid:textures/path.png' for an image inside a resource pack."
+                + "\nThe image is cut into scrambled pieces that reassemble over the animation."
+        );
+        scrambleMode = ScrambleRenderer.sanitiseMode(
+            cfg.getString(
+                "scramble_mode", CATEGORY, "tiles",
+                "How a custom_logo is scrambled: 'tiles' for flying/rotating blocks, or 'scanlines' for glitched strips."
+            )
+        );
+
+        Property animation = cfg.get(
+            CATEGORY, "reassemble_seconds", 3.16, "How long (in seconds) the logo takes to fully reassemble."
+        );
+        animationSeconds = (float) clamp(animation.getDouble(3.16), 0.5, 10.0);
+
+        scrambleTileSize = Math.max(4, Math.min(64, cfg.getInt(
+            "scramble_tile_size", CATEGORY, 16, 4, 64, "The size (in GUI pixels) of each scrambled tile or scanline."
+        )));
+
+        Property strength = cfg.get(CATEGORY, "scramble_strength", 0.6, "How far the scrambled pieces fly out.");
+        scrambleStrength = (float) clamp(strength.getDouble(0.6), 0.0, 2.0);
+
+        scrambleRotation = cfg.getBoolean(
+            "scramble_rotation", CATEGORY, true, "Randomly rotate tiles while they are scrambled."
+        );
+
+        Property stagger = cfg.get(
+            CATEGORY, "scramble_stagger", 0.4, "How spread out the per-piece reassembly delays are (0 to 0.9)."
+        );
+        scrambleStagger = (float) clamp(stagger.getDouble(0.4), 0.0, 0.9);
+
+        scrambleSeed = cfg.getInt(
+            "scramble_seed", CATEGORY, 0, -999999, 999999, "Random seed for the scramble pattern. Change for a different look."
+        );
+
         overrideColors = cfg.getBoolean(
             "override_colors", CATEGORY, false,
             "Use the custom colours below instead of the default red background / white text Mojang branding."
@@ -65,6 +112,13 @@ public final class AnimatedMojangConfig {
     }
 
     private AnimatedMojangConfig() {}
+
+    /** Forces this class (and therefore the config category) to be initialised. */
+    public static void initialize() {}
+
+    private static double clamp(double value, double min, double max) {
+        return Math.max(min, Math.min(max, value));
+    }
 
     private static int getColor(Configuration cfg, String name, String def, int defInt, String comment) {
         return parseColor(cfg.getString(name, CATEGORY, def, comment), defInt);

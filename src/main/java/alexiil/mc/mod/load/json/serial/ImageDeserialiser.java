@@ -13,6 +13,7 @@ import alexiil.mc.mod.load.json.JsonRender;
 import alexiil.mc.mod.load.json.subtypes.JsonRenderImage;
 import alexiil.mc.mod.load.json.subtypes.JsonRenderMojang;
 import alexiil.mc.mod.load.json.subtypes.JsonRenderPanorama;
+import alexiil.mc.mod.load.json.subtypes.JsonRenderScramble;
 import alexiil.mc.mod.load.json.subtypes.JsonRenderSlideshow;
 import alexiil.mc.mod.load.json.subtypes.JsonRenderText;
 
@@ -26,6 +27,7 @@ public enum ImageDeserialiser implements IThrowingDeserialiser<JsonRender> {
     private static final JsonPrimitive BUILTIN_SLIDESHOW = new JsonPrimitive("builtin/slideshow");
     private static final JsonPrimitive BUILTIN_PANORAMA = new JsonPrimitive("builtin/panorama");
     private static final JsonPrimitive BUILTIN_ANIMATED_MOJANG = new JsonPrimitive("builtin/animated_mojang");
+    private static final JsonPrimitive BUILTIN_SCRAMBLE_IMAGE = new JsonPrimitive("builtin/scramble_image");
 
     @Override
     public JsonRender deserialize0(JsonElement json, Type typeOfT, JsonDeserializationContext context) throws InvalidExpressionException {
@@ -62,12 +64,16 @@ public enum ImageDeserialiser implements IThrowingDeserialiser<JsonRender> {
             return new JsonRenderPanorama(null, obj, context);
         } else if (BUILTIN_ANIMATED_MOJANG.equals(pe)) {
             return new JsonRenderMojang(null, obj, context);
+        } else if (BUILTIN_SCRAMBLE_IMAGE.equals(pe)) {
+            return new JsonRenderScramble(null, obj, context);
         } else {
             JsonRender parent = context.deserialize(pe, JsonRender.class);
             if (parent instanceof JsonRenderText) {
                 return new JsonRenderText((JsonRenderText) parent, obj, context);
             } else if (parent instanceof JsonRenderSlideshow) {
                 return new JsonRenderSlideshow((JsonRenderSlideshow) parent, obj, context);
+            } else if (parent instanceof JsonRenderScramble) {
+                return new JsonRenderScramble((JsonRenderScramble) parent, obj, context);
             } else if (parent instanceof JsonRenderImage) {
                 return new JsonRenderImage((JsonRenderImage) parent, obj, context);
             } else if (parent instanceof JsonRenderPanorama) {
