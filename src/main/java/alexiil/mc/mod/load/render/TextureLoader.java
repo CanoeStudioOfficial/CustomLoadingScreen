@@ -96,8 +96,8 @@ public final class TextureLoader {
             CLSLog.info("[debug] Opening resource " + location);
         }
 
-        if ("config".equals(location.getResourceDomain())) {
-            File fle = new File("config/customloadingscreen/" + location.getResourcePath());
+        if ("config".equals(location.getNamespace())) {
+            File fle = new File("config/customloadingscreen/" + location.getPath());
             if (fle.exists()) {
                 if (CustomLoadingScreen.debugResourceLoading) {
                     CLSLog.info("[debug]   - Found resource file at " + fle);
@@ -149,7 +149,7 @@ public final class TextureLoader {
                 return null;
             }
 
-            Object value = map.get(location.getResourceDomain());
+            Object value = map.get(location.getNamespace());
 
             if (value == null) {
                 if (CustomLoadingScreen.debugResourceLoading) {
@@ -194,7 +194,7 @@ public final class TextureLoader {
                         continue;
                     }
 
-                    String realPath = "assets/" + location.getResourceDomain() + "/" + location.getResourcePath();
+                    String realPath = "assets/" + location.getNamespace() + "/" + location.getPath();
 
                     if (pack instanceof FileResourcePack) {
                         FileResourcePack frp = (FileResourcePack) pack;

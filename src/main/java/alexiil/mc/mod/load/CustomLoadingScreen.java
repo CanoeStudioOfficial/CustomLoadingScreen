@@ -64,6 +64,7 @@ public class CustomLoadingScreen {
             "Sets the config to use for the custom loading screen. Use 'builtin/random' for a random loading screen on each load."
                 + "\nAlternatively you can prefix this with 'config/' to load from the 'config/customloadingscreen/' directory."
                 + "\nOr you can use 'sample/slideshow' to display images from config/customloadingscreen/slideshow_#.png."
+                + "\nOr you can set this to 'builtin/animated_mojang' to use the animated Mojang logo intro."
                 + "\nOr you can set this to 'config/example' to use the default example config."
         );
 

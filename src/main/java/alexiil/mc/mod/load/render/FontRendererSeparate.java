@@ -88,12 +88,12 @@ public class FontRendererSeparate extends FontRenderer {
 
     @Override
     protected IResource getResource(ResourceLocation location) throws IOException {
-        if ("config".equals(location.getResourceDomain())) {
+        if ("config".equals(location.getNamespace())) {
             InputStream stream = ConfigManager.getInputStream(location);
             InputStream metaStream = null;
             try {
                 metaStream = ConfigManager.getInputStream(
-                    new ResourceLocation(location.getResourceDomain(), location.getResourcePath() + ".mcmeta")
+                    new ResourceLocation(location.getNamespace(), location.getPath() + ".mcmeta")
                 );
             } catch (IOException e) {
                 // Ignored

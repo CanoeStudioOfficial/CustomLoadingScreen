@@ -21,11 +21,17 @@ import net.minecraft.util.ResourceLocation;
 public class ClsTexture extends SimpleTexture {
 
     private BufferedImage image;
-    private boolean blur;
-    private boolean clamp;
+    private final boolean blur;
+    private final boolean clamp;
 
     public ClsTexture(ResourceLocation location) {
+        this(location, false, false);
+    }
+
+    public ClsTexture(ResourceLocation location, boolean blur, boolean clamp) {
         super(location);
+        this.blur = blur;
+        this.clamp = clamp;
     }
 
     public ResourceLocation location() {
@@ -57,8 +63,6 @@ public class ClsTexture extends SimpleTexture {
             }
 
             image = TextureUtil.readBufferedImage(is);
-            blur = false;
-            clamp = false;
 
             // if (m.exists()) {
             // try {
@@ -91,7 +95,7 @@ public class ClsTexture extends SimpleTexture {
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_MAX_LOD, 0);
         GL11.glTexParameterf(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_LOD_BIAS, 0.0F);
 
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, blur ? GL11.GL_LINEAR : GL11.GL_NEAREST);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, blur ? GL11.GL_LINEAR : GL11.GL_NEAREST);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, blur ? GL11.GL_LINEAR : GL11.GL_NEAREST);
 
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, clamp ? GL11.GL_CLAMP : GL11.GL_REPEAT);

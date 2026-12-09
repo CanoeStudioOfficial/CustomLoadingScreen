@@ -101,8 +101,8 @@ public class ConfigManager {
         if (identifier == null) {
             throw new NullPointerException("Identifier provided shouldn't have been null!");
         }
-        if ("config".equals(identifier.getResourceDomain())) {
-            File file = new File("config/customloadingscreen", identifier.getResourcePath());
+        if ("config".equals(identifier.getNamespace())) {
+            File file = new File("config/customloadingscreen", identifier.getPath());
             try (FileInputStream fis = new FileInputStream(file)) {
                 return IOUtils.toString(fis, StandardCharsets.UTF_8);
             } catch (IOException e) {
@@ -140,17 +140,9 @@ public class ConfigManager {
         if (identifier == null) {
             throw new NullPointerException("Identifier provided shouldn't have been null!");
         }
-        if ("config".equals(identifier.getResourceDomain())) {
-            File file = new File("config/customloadingscreen", identifier.getResourcePath());
-            try {
-                return new FileInputStream(file);
-            } catch (FileNotFoundException fnfe) {
-                throw fnfe;
-            } catch (IOException io) {
-                FileNotFoundException fnfe = new FileNotFoundException();
-                fnfe.initCause(io);
-                throw fnfe;
-            }
+        if ("config".equals(identifier.getNamespace())) {
+            File file = new File("config/customloadingscreen", identifier.getPath());
+            return new FileInputStream(file);
         }
 
         try {

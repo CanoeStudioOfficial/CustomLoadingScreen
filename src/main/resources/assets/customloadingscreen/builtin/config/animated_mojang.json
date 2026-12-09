@@ -1,0 +1,13 @@
+{
+    "renders": [
+        {
+            "image": {
+                "parent": "builtin/animated_mojang"
+            }
+        }
+    ],
+    "functions": [],
+    "factories": [],
+    "actions": [],
+    "variables": {}
+}

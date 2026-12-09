@@ -1,4 +1,0 @@
-Changes:
-
-* Added compat for SplashAnimation.
-

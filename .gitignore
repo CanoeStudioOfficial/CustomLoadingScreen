@@ -1,19 +1,26 @@
-bin/
-testing/
-run/
-.gradle/
-.project
+# eclipse
+bin
+*.launch
+.settings
+.metadata
 .classpath
-.settings/
-eclipse/
-serverTest/
+.project
 
-*.iml
+# idea
+out
 *.ipr
 *.iws
-out/
-build/
-VersionInfo/
-custom/
+*.iml
+.idea
 
-*.launch
+# gradle
+build
+.gradle
+
+# kate
+*.kate-swp
+
+# other
+eclipse
+run
+/source
