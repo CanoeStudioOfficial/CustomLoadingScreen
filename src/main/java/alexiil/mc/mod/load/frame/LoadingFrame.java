@@ -69,7 +69,7 @@ public class LoadingFrame extends JFrame {
         try (LockUnlocker u = SingleProgressBarTracker.lockUpdate()) {
             status = SingleProgressBarTracker.getStatusText();
             subStatus = SingleProgressBarTracker.getSubStatus();
-            progress = SingleProgressBarTracker.getProgress();
+            progress = SingleProgressBarTracker.getEstimatedProgress();
             isInReload = SingleProgressBarTracker.isInReload();
         }
 

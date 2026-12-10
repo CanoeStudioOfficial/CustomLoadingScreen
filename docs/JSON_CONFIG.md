@@ -535,7 +535,7 @@ CLS 注册在 `ClsManager.FUNC_CTX` 中的变量/无参函数：
 | 名称 | 类型 | 说明 |
 | --- | --- | --- |
 | `time` | double | 从 CLS 自定义渲染线程启动（含开头约 2.5 秒的 Forge 标志阶段）到现在的秒数。 |
-| `percentage` | double | 当前总进度，0 到 1。 |
+| `percentage` | double | 平滑后的总进度，0 到 1。原始进度长时间不变时，会按上一轮各阶段耗时（首次启动按默认时长）估算继续推进，且不会回退。 |
 | `screen_width` | long | 按 GUI 缩放后的有效宽度（与 Minecraft GUI 坐标一致，不是原始窗口像素）。 |
 | `screen_height` | long | 按 GUI 缩放后的有效高度。 |
 | `status` | string | 当前加载状态文本。 |

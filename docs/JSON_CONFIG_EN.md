@@ -532,7 +532,7 @@ Registered in `ClsManager.FUNC_CTX`:
 | Name | Type | Description |
 | --- | --- | --- |
 | `time` | double | Seconds since the CLS custom renderer started, including the first ~2.5 seconds of the Forge logo phase. |
-| `percentage` | double | Overall progress, 0 to 1. |
+| `percentage` | double | Smoothed overall progress, 0 to 1. While the raw progress stalls, it keeps moving based on the timings of the previous start (a default duration on the first start) and never goes backwards. |
 | `screen_width` | long | Effective width after GUI scaling (Minecraft GUI coordinates, not raw window pixels). |
 | `screen_height` | long | Effective height after GUI scaling. |
 | `status` | string | Current loading status text. |

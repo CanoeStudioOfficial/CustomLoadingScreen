@@ -49,6 +49,15 @@ public class CustomLoadingScreen {
     public static final int fpsLimit;
     public static final int textureClearInterval;
 
+    /** Settings for the optional SplashAnimation-style intro that plays before the loading screen. */
+    public static final String animationFrameDir;
+    public static final float animationFrameDelay;
+    public static final float animationFadeOut;
+    public static final boolean animationScaleUp;
+    public static final boolean animationScaleDown;
+    public static final boolean animationFilter;
+    public static final String animationBackground;
+
     private static FrameDisplayer displayer;
 
     static {
@@ -119,6 +128,32 @@ public class CustomLoadingScreen {
         }
 
         shouldWait = PROP_WAIT.getBoolean();
+
+        animationFrameDir = CONFIG.getString(
+            "frame_dir", "animation", "",
+            "A directory of numbered PNG frames played full-screen before the loading screen (like SplashAnimation)."
+                + "\nBoth '000.png' and 'frame_0001.png' style names work."
+                + "\nLeave this empty to disable the pre-loading animation."
+        ).trim();
+        animationFrameDelay = CONFIG.getFloat(
+            "frame_delay", "animation", 0.04F, 0.005F, 1.0F, "The time each animation frame is shown, in seconds."
+        );
+        animationFadeOut = CONFIG.getFloat(
+            "fade_out", "animation", 1.0F, 0.0F, 5.0F,
+            "How long the last animation frame fades out, in seconds. Set to 0 to hide it instantly."
+        );
+        animationScaleUp = CONFIG.getBoolean(
+            "scale_up", "animation", false, "Allow the animation to scale up if the screen is bigger than the frames."
+        );
+        animationScaleDown = CONFIG.getBoolean(
+            "scale_down", "animation", true, "Allow the animation to scale down if the screen is smaller than the frames."
+        );
+        animationFilter = CONFIG.getBoolean(
+            "filter", "animation", true, "Use linear filtering when the animation is scaled."
+        );
+        animationBackground = CONFIG.getString(
+            "background", "animation", "000000", "The background colour behind the animation, as a hex RGB value."
+        );
 
         if (CONFIG.hasChanged()) {
             CONFIG.save();

@@ -22,6 +22,7 @@ import net.minecraftforge.fml.common.ProgressManager.ProgressBar;
 import alexiil.mc.mod.load.CLSLog;
 import alexiil.mc.mod.load.ClsManager;
 import alexiil.mc.mod.load.CustomLoadingScreen;
+import alexiil.mc.mod.load.animation.SplashAnimationStage;
 import alexiil.mc.mod.load.baked.render.BakedMojangRender;
 import alexiil.mc.mod.load.mojang.AnimatedMojangConfig;
 import alexiil.mc.mod.load.progress.LongTermProgressTracker;
@@ -192,12 +193,42 @@ public class MainSplashRenderer {
     // This is called by SplashProgress.finish
     public static void finish() {
         ClsManager.onLoadingFinished();
+        waitForSplashAnimationIfNeeded();
         waitForAnimationIfNeeded();
+        SingleProgressBarTracker.markLoadingComplete();
+        // Keep the splash rendering until the bar filled up, so the game doesn't open while it is still incomplete.
+        long barDeadline = System.currentTimeMillis() + 1_500L;
+        while (!SingleProgressBarTracker.isCompletionAnimationDone() && System.currentTimeMillis() < barDeadline) {
+            try {
+                Thread.sleep(20L);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
         CustomLoadingScreen.finish();
         finishedLoading = true;
         lock.lock();
         mainThread = null;
         monitorThread = null;
+    }
+
+    private static void waitForSplashAnimationIfNeeded() {
+        SplashAnimationStage animation = SplashAnimationStage.get();
+        if (!enableCustom || !animation.isActive() || animation.isFinished()) {
+            return;
+        }
+        CLSLog.info("Waiting for the SplashAnimation intro to finish before leaving the loading screen.");
+        long deadline = System.currentTimeMillis() + HOLD_TIMEOUT_MILLIS;
+        while (System.currentTimeMillis() < deadline && !animation.isFinished()) {
+            try {
+                Thread.sleep(50L);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        CLSLog.info("SplashAnimation intro finished; continuing with the custom loading screen.");
     }
 
     private static void waitForAnimationIfNeeded() {
@@ -257,7 +288,10 @@ public class MainSplashRenderer {
                 }
             } else {
                 try {
-                    if (diff < 2500 || !reachedConstruct) {
+                    SplashAnimationStage animation = SplashAnimationStage.get();
+                    if (animation.isActive() && !animation.isFinished()) {
+                        animation.render();
+                    } else if (diff < 2500 || !reachedConstruct) {
                         renderMojangFrame();
                     } else if (!finishedLoading) {
                         int splashAnimationStage = getSplashAnimationStage();
@@ -377,7 +411,7 @@ public class MainSplashRenderer {
             try (LockUnlocker u = SingleProgressBarTracker.lockUpdate()) {
                 status = SingleProgressBarTracker.getStatusText();
                 subStatus = SingleProgressBarTracker.getSubStatus();
-                progress = SingleProgressBarTracker.getProgress() / SingleProgressBarTracker.MAX_PROGRESS_D;
+                progress = SingleProgressBarTracker.getEstimatedProgress() / SingleProgressBarTracker.MAX_PROGRESS_D;
             }
 
             // Actual drawing

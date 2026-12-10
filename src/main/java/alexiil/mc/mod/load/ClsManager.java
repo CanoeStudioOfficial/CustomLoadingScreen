@@ -270,7 +270,7 @@ public class ClsManager {
             NODE_IS_RELOADING.value = SingleProgressBarTracker.isInReload();
             NODE_STATUS.value = SingleProgressBarTracker.getStatusText();
             NODE_STATUS_SUB.value = SingleProgressBarTracker.getSubStatus();
-            NODE_PERCENTAGE.value = SingleProgressBarTracker.getProgress() / SingleProgressBarTracker.MAX_PROGRESS_D;
+            NODE_PERCENTAGE.value = SingleProgressBarTracker.getEstimatedProgress() / SingleProgressBarTracker.MAX_PROGRESS_D;
 
             Iterator<ProgressBar> i = ProgressManager.barIterator();
             forgeProgressBarTitles.clear();
