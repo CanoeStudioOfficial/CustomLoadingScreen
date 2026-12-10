@@ -95,7 +95,6 @@ resolved relative to `config/customloadingscreen/`.
 | `--decode-base-start` | `0.34` | Decode start time of the first character (0–1) |
 | `--decode-stagger` | `0.07` | Decode start offset between characters |
 | `--decode-duration` | `0.20` | Decode duration of a single character (0–1) |
-| `--scramble-step` | `2.5` | Frames per alien glyph switch during the scramble phase |
 | `--block` | `10` | Block size of the dissolve noise |
 | `--dissolve-sharpness` | `6` | Dissolve edge sharpness; higher is harder |
 | `--seed` | `20261209` | Random seed |

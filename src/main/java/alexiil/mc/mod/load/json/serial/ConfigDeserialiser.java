@@ -25,6 +25,7 @@ import alexiil.mc.mod.load.json.JsonAction;
 import alexiil.mc.mod.load.json.JsonConfig;
 import alexiil.mc.mod.load.json.JsonFactory;
 import alexiil.mc.mod.load.json.JsonRenderingPart;
+import alexiil.mc.mod.load.json.JsonSequenceStep;
 import alexiil.mc.mod.load.json.JsonVariable;
 import alexiil.mc.mod.load.json.JsonVariable.JsonConstant;
 
@@ -55,7 +56,10 @@ public enum ConfigDeserialiser implements IThrowingDeserialiser<JsonConfig> {
                 obj.add("renders", resolvedRenders);
             }
 
-            JsonRenderingPart[] renders = JsonUtils.deserializeClass(obj, "renders", context, JsonRenderingPart[].class);
+            // A sequence root only needs the "sequence" array, so "renders" is optional here.
+            JsonRenderingPart[] renders = obj.has("renders")
+                ? JsonUtils.deserializeClass(obj, "renders", context, JsonRenderingPart[].class)
+                : new JsonRenderingPart[0];
             JsonFactory[] factories = obj.has("factories")
                 ? JsonUtils.deserializeClass(obj, "factories", context, JsonFactory[].class) : new JsonFactory[0];
             JsonAction[] actions = obj.has("actions")
@@ -64,6 +68,8 @@ public enum ConfigDeserialiser implements IThrowingDeserialiser<JsonConfig> {
                 ? JsonUtils.deserializeClass(obj, "constants", context, JsonConstant[].class) : new JsonConstant[0];
             JsonVariable[] variables = obj.has("variables")
                 ? JsonUtils.deserializeClass(obj, "variables", context, JsonVariable[].class) : new JsonVariable[0];
+            JsonSequenceStep[] sequence = obj.has("sequence")
+                ? JsonUtils.deserializeClass(obj, "sequence", context, JsonSequenceStep[].class) : null;
 
             List<String[]> functions = new ArrayList<>();
             if (obj.has("functions")) {
@@ -71,7 +77,8 @@ public enum ConfigDeserialiser implements IThrowingDeserialiser<JsonConfig> {
             }
 
             JsonConfig cfg = new JsonConfig(
-                parent, renders, functions.toArray(new String[0][]), factories, actions, constants, variables, styles
+                parent, renders, functions.toArray(new String[0][]), factories, actions, constants, variables, styles,
+                sequence
             );
             cfg.setSource(source);
             return cfg;

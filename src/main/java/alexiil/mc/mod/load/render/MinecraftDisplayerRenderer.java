@@ -39,12 +39,21 @@ public class MinecraftDisplayerRenderer {
     private SharedDrawable drawable;
 
     public MinecraftDisplayerRenderer(BakedConfig config) {
+        this(config, true);
+    }
+
+    /** @param refreshResources When false {@link Minecraft#refreshResources()} is skipped. Screen sequences create
+     *            their later screens while the splash thread is rendering, where reloading every resource pack again
+     *            would be wasteful and could fight with the loading thread. */
+    public MinecraftDisplayerRenderer(BakedConfig config, boolean refreshResources) {
         this.animator = new TextureAnimator(config);
         mc = Minecraft.getMinecraft();
 
         textureManager = new TextureManagerCLS(mc.getResourceManager());
         _font_render_instance = new FontRendererSeparate(mc.gameSettings, FONT_LOCATION, textureManager, false);
-        mc.refreshResources();
+        if (refreshResources) {
+            mc.refreshResources();
+        }
         textureManager.onResourceManagerReload(mc.getResourceManager());
         _font_render_instance.onResourceManagerReload(mc.getResourceManager());
 

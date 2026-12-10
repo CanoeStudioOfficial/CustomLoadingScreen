@@ -73,6 +73,27 @@ public class BakedMojangRender extends BakedRender {
 
     /** Whether the intro has already finished at least once in this game session. */
     private static boolean hasPlayedOnce = false;
+    /** True while an animated intro is the active loading screen. */
+    private static volatile boolean introActive = false;
+    /** Set as soon as the active intro has played through one full cycle. */
+    private static volatile boolean introCompleted = false;
+
+    /** @return true when the loading screen should stay open until the intro finishes. */
+    public static boolean shouldHoldIntro() {
+        return introActive && !introCompleted;
+    }
+
+    /** Marks the screen that is currently displayed as containing an animated intro. Used by loading screen sequences
+     * so that only the active step decides whether loading has to wait. */
+    public static void markIntroActive() {
+        introActive = true;
+        introCompleted = false;
+    }
+
+    /** Marks the screen that is currently displayed as not containing an animated intro. */
+    public static void markIntroInactive() {
+        introActive = false;
+    }
 
     private final INodeDouble time;
     private final INodeDouble percentage;
@@ -153,6 +174,7 @@ public class BakedMojangRender extends BakedRender {
         sheetRows = resolvedRows;
         frameCount = Math.max(1, resolvedCount);
         frameCacheLimit = AnimatedMojangConfig.frameCacheSize;
+        introActive = true;
         // The procedural fallback only applies when no frame sequence or sprite sheet was configured.
         customLogo = (frameLocations == null || frameLocations == BUILTIN_FRAME_TEXTURES) && sheetTexture == null
             ? createCustomLogo() : null;
@@ -232,6 +254,7 @@ public class BakedMojangRender extends BakedRender {
 
             if (localTime >= totalDuration) {
                 hasPlayedOnce = true;
+                introCompleted = true;
             }
         } finally {
             GL11.glColor4f(1, 1, 1, 1);

@@ -22,6 +22,8 @@ import net.minecraftforge.fml.common.ProgressManager.ProgressBar;
 import alexiil.mc.mod.load.CLSLog;
 import alexiil.mc.mod.load.ClsManager;
 import alexiil.mc.mod.load.CustomLoadingScreen;
+import alexiil.mc.mod.load.baked.render.BakedMojangRender;
+import alexiil.mc.mod.load.mojang.AnimatedMojangConfig;
 import alexiil.mc.mod.load.progress.LongTermProgressTracker;
 import alexiil.mc.mod.load.progress.SingleProgressBarTracker;
 import alexiil.mc.mod.load.progress.SingleProgressBarTracker.LockUnlocker;
@@ -42,6 +44,7 @@ public class MainSplashRenderer {
     private static long diff;
     private static volatile boolean reachedConstruct = false;
     private static volatile boolean finishedLoading = false;
+    private static final long HOLD_TIMEOUT_MILLIS = 20_000L;
     /** Set when the custom splash rendering fails (for example because of a broken third-party GL hook). */
     private static volatile boolean renderFailed = false;
     private static boolean renderErrorLogged = false;
@@ -188,11 +191,35 @@ public class MainSplashRenderer {
 
     // This is called by SplashProgress.finish
     public static void finish() {
+        ClsManager.onLoadingFinished();
+        waitForAnimationIfNeeded();
         CustomLoadingScreen.finish();
         finishedLoading = true;
         lock.lock();
         mainThread = null;
         monitorThread = null;
+    }
+
+    private static void waitForAnimationIfNeeded() {
+        if (!BakedMojangRender.shouldHoldIntro()) {
+            return;
+        }
+        // A sequence always finishes its animated intro screen before entering the game, because the screens after it
+        // are only meant to be shown while the loading screen is still active.
+        if (!AnimatedMojangConfig.waitForAnimation && !ClsManager.isSequenceHoldingIntro()) {
+            return;
+        }
+        CLSLog.info("Waiting for the animated logo intro to finish before leaving the loading screen.");
+        long deadline = System.currentTimeMillis() + HOLD_TIMEOUT_MILLIS;
+        while (System.currentTimeMillis() < deadline && BakedMojangRender.shouldHoldIntro()) {
+            try {
+                Thread.sleep(50L);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        CLSLog.info("Animated logo intro finished; leaving the loading screen.");
     }
 
     // This is called instead of SplashProgress$3.run

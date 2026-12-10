@@ -2,7 +2,7 @@
 """银河文乱码 → 英文解码动画帧生成器。
 
 生成一组透明 PNG 帧，可直接用于 CustomLoadingScreen 的 custom_frame_dir。
-默认风格模仿 Mojang 加载动画：外星字形先乱码滚动，再逐字溶解成目标文字。
+默认风格模仿 Mojang 加载动画：外星字形先做立体翻滚，再逐字溶解成目标文字。
 
 依赖：Pillow、numpy（见 requirements.txt）。
 """
@@ -15,7 +15,7 @@ import random
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 
@@ -174,6 +174,24 @@ def compose_centered(base: Image.Image, sprite: Image.Image) -> None:
     )
 
 
+def extrude(layer: Image.Image, dx: float, dy: float, steps: int, shade: float) -> Image.Image:
+    pad_x = int(abs(dx)) + 2
+    pad_y = int(abs(dy)) + 2
+    base = Image.new("RGBA", (layer.width + pad_x * 2, layer.height + pad_y * 2), (0, 0, 0, 0))
+
+    side = layer.copy()
+    side_array = np.array(side)
+    side_array[..., :3] = np.clip(side_array[..., :3].astype(np.float32) * shade, 0, 255).astype(np.uint8)
+    side = Image.fromarray(side_array)
+
+    for step in range(steps, 0, -1):
+        offset_x = pad_x + int(round(dx * step / steps))
+        offset_y = pad_y + int(round(dy * step / steps))
+        base.alpha_composite(side, (offset_x, offset_y))
+    base.alpha_composite(layer, (pad_x, pad_y))
+    return base
+
+
 def dissolve(
     alien: Image.Image,
     latin: Image.Image,
@@ -222,7 +240,6 @@ def main() -> None:
     parser.add_argument("--decode-base-start", type=float, default=0.34, help="第一个字的解码开始时间（0~1）")
     parser.add_argument("--decode-stagger", type=float, default=0.07, help="每个字解码开始时间的错峰")
     parser.add_argument("--decode-duration", type=float, default=0.20, help="单个字解码持续时间（0~1）")
-    parser.add_argument("--scramble-step", type=float, default=2.5, help="乱码阶段每隔多少帧切换一次外星字形")
     parser.add_argument("--block", type=int, default=10, help="溶解噪声的方块尺寸")
     parser.add_argument("--dissolve-sharpness", type=float, default=6.0, help="溶解边缘锐度")
     parser.add_argument("--seed", type=int, default=20261209, help="随机种子")
@@ -303,11 +320,6 @@ def main() -> None:
             make_block_noise(slot_width, slot_height, args.block, args.seed + index * 131)
         )
 
-    def alien_index(slot: int, time: float) -> int:
-        phase = int(time * (args.frames - 1) / max(0.01, args.scramble_step))
-        order = alien_orders[slot]
-        return order[(phase + slot) % len(order)]
-
     def blend_at(slot: int, time: float) -> float:
         start = min(0.94, args.decode_base_start + slot * args.decode_stagger)
         end = min(1.0, start + args.decode_duration)
@@ -324,16 +336,16 @@ def main() -> None:
         for slot in range(len(args.text)):
             center_x, center_y = centers[slot]
             blend = blend_at(slot, time)
-            alien = alien_sets[slot][alien_index(slot, time)]
+            alien_layer = alien_sets[slot][alien_orders[slot][0]]
             latin = latin_sprites[slot]
 
             if blend <= 0.0:
-                layer = alien
+                layer = alien_layer
             elif blend >= 1.0:
                 layer = latin
             else:
                 layer = dissolve(
-                    alien,
+                    alien_layer,
                     latin,
                     noise_masks[slot],
                     blend,
@@ -343,16 +355,30 @@ def main() -> None:
 
             bob = 0
             if blend < 0.95:
-                pulse = 1.0 + 0.012 * math.sin(frame_number / 2.5 + slot * 1.7)
-                if abs(pulse - 1.0) > 1e-4:
-                    layer = layer.resize(
-                        (
-                            max(1, int(layer.width * pulse)),
-                            max(1, int(layer.height * pulse)),
-                        ),
-                        Image.LANCZOS,
-                    )
-                bob = int(3.0 * math.sin(frame_number * 0.45 + slot) * (1.0 - blend))
+                wobble = 1.0 - blend
+                yaw = wobble * (34.0 + 16.0 * math.sin(frame_number * 0.23 + slot * 1.7))
+                pitch = wobble * (18.0 + 10.0 * math.sin(frame_number * 0.31 + slot * 2.3))
+                scale_x = max(0.24, abs(math.cos(math.radians(yaw))))
+                scale_y = max(0.38, abs(math.cos(math.radians(pitch))))
+                layer = layer.resize(
+                    (
+                        max(1, int(layer.width * scale_x)),
+                        max(1, int(layer.height * scale_y)),
+                    ),
+                    Image.LANCZOS,
+                )
+                layer = extrude(
+                    layer,
+                    30.0 * math.sin(math.radians(yaw)),
+                    16.0 * math.sin(math.radians(pitch)),
+                    10,
+                    0.72,
+                )
+                layer = layer.filter(ImageFilter.GaussianBlur(wobble * 0.8))
+                angle = wobble * 4.0 * math.sin(frame_number * 0.23 + slot * 1.1)
+                if abs(angle) > 0.05:
+                    layer = layer.rotate(angle, resample=Image.BICUBIC, expand=True)
+                bob = int(4.0 * math.sin(frame_number * 0.45 + slot) * wobble)
 
             canvas.alpha_composite(
                 layer,

@@ -30,17 +30,31 @@ public class JsonConfig extends JsonConfigurable<JsonConfig, BakedConfig> {
     public final JsonVariable[] variables;
     /** Named style objects that can be referenced from render parts and images. */
     public final Map<String, JsonObject> styles;
+    /** When non-empty this configuration is a sequence root: the screens below are shown one after another instead of
+     * this configuration being rendered directly. */
+    public final JsonSequenceStep[] sequence;
 
     public JsonConfig(
         JsonRenderingPart[] renders, String[][] functions, JsonFactory[] factories, JsonAction[] actions,
         JsonVariable[] constants, JsonVariable[] variables
     ) {
-        this(null, renders, functions, factories, actions, constants, variables, Collections.<String, JsonObject>emptyMap());
+        this(
+            renders, functions, factories, actions, constants, variables, Collections.<String, JsonObject>emptyMap(),
+            null
+        );
+    }
+
+    public JsonConfig(
+        JsonRenderingPart[] renders, String[][] functions, JsonFactory[] factories, JsonAction[] actions,
+        JsonVariable[] constants, JsonVariable[] variables, Map<String, JsonObject> styles, JsonSequenceStep[] sequence
+    ) {
+        this(null, renders, functions, factories, actions, constants, variables, styles, sequence);
     }
 
     public JsonConfig(
         JsonConfig parent, JsonRenderingPart[] renders, String[][] functions, JsonFactory[] factories,
-        JsonAction[] actions, JsonVariable[] constants, JsonVariable[] variables, Map<String, JsonObject> styles
+        JsonAction[] actions, JsonVariable[] constants, JsonVariable[] variables, Map<String, JsonObject> styles,
+        JsonSequenceStep[] sequence
     ) {
         this.renders = consolidateArray(parent == null ? null : parent.renders, renders);
         this.functions = consolidateArray(parent == null ? null : parent.functions, functions);
@@ -57,6 +71,7 @@ public class JsonConfig extends JsonConfigurable<JsonConfig, BakedConfig> {
             mergedStyles.putAll(styles);
         }
         this.styles = Collections.unmodifiableMap(mergedStyles);
+        this.sequence = sequence;
     }
 
     @Override

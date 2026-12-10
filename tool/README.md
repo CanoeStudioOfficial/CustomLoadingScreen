@@ -92,7 +92,6 @@ animated_mojang {
 | `--decode-base-start` | `0.34` | 第一个字开始解码的时间（0~1） |
 | `--decode-stagger` | `0.07` | 每个字解码的错峰 |
 | `--decode-duration` | `0.20` | 单个字解码持续时间（0~1） |
-| `--scramble-step` | `2.5` | 乱码阶段每隔多少帧换一次字形 |
 | `--block` | `10` | 溶解噪声的方块尺寸 |
 | `--dissolve-sharpness` | `6` | 溶解边缘锐度，越大越硬 |
 | `--seed` | `20261209` | 随机种子 |

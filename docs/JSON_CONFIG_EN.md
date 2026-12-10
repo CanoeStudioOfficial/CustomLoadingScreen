@@ -4,7 +4,7 @@ This is the complete reference for CustomLoadingScreen (CLS) JSON loading screen
 
 > Current behaviour you must keep in mind:
 > - `general.screen_config` is empty by default and `general.use_custom` is `true`, so CLS does not take over the loading screen and Forge's original screen is used.
-> - The jar no longer ships any configuration template, and no `example.json` is generated on first launch.
+> - The jar ships no configuration templates; on first launch CLS only writes a **disabled** sequence example `example.json` into `config/customloadingscreen/` (see section 13).
 > - All examples live only in [docs/examples](examples) and must be copied into `config/customloadingscreen/` before use.
 > - JSON text is read once at startup and cached. Restart the game after editing a file.
 
@@ -22,6 +22,7 @@ This is the complete reference for CustomLoadingScreen (CLS) JSON loading screen
 10. [Complete example catalogue (52 files)](#10-complete-example-catalogue-52-files)
 11. [Migration and troubleshooting](#11-migration-and-troubleshooting)
 12. [animated_mojang animation configuration](#12-animated_mojang-animation-configuration)
+13. [Multi-screen loading sequences (`sequence`)](#13-multi-screen-loading-sequences-sequence)
 
 ## 1. Runtime behaviour and defaults
 
@@ -60,6 +61,7 @@ Special values of `screen_config`:
    - draws `renders` in array order;
    - ticks `factories`, then `actions`;
    - finally services the texture cache.
+5. When the top-level JSON contains a non-empty `sequence`, `ClsManager.load()` reads and bakes every screen at once, and the splash thread switches between them when an intro finishes or a fixed duration elapses; see section 13.
 
 ### 1.3 JSON caching and when changes take effect
 
@@ -87,7 +89,7 @@ On first launch, the only things created are:
 - the `config/customloadingscreen/` directory;
 - `config/customloadingscreen_tips.txt` (an empty file created by the tips system).
 
-No `example.json` is generated, and `sample/generic_error` is no longer loaded automatically as an error template.
+Startup also writes a disabled sequence example `example.json` (only when the file does not exist); `sample/generic_error` is no longer loaded automatically as an error template.
 
 ### 1.5 Local config directory versus resource packs
 
@@ -199,7 +201,8 @@ A configuration file is a JSON object, or a string that references another confi
     "variables": {},
     "constants": {},
     "actions": [],
-    "factories": []
+    "factories": [],
+    "sequence": []
 }
 ```
 
@@ -215,6 +218,7 @@ A configuration file is a JSON object, or a string that references another confi
 | `constants` | object | `{}` | Same array concatenation as `variables`; constants are baked before functions and variables. | As above. |
 | `actions` | array | `[]` | Parent entries first, then child entries. | **Non-empty arrays are unsupported**: no `JsonAction` deserialiser is registered and the class is abstract, so loading fails. Keep `[]`. |
 | `factories` | array | `[]` | Parent entries first, then child entries. | Each element must be an object or string; objects must contain `parent`. |
+| `sequence` | array | none | When non-empty this file is a sequence root: the listed screens are shown in order and this file's own `renders` are not drawn. Step fields are in section 13. | Steps without `config` are skipped; nested sequences are rejected; if no step is usable CLS shows its simple fallback screen. |
 
 Additional notes:
 
@@ -1398,6 +1402,7 @@ All fields are in the `animated_mojang` category of `config/customloadingscreen.
 | `play_sound` | boolean | `true` | Play `customloadingscreen:startup` when the animation begins. Playback is retried until the sound registry is ready. |
 | `only_play_once` | boolean | `true` | When true, the full intro plays only once per game session; later loading screens show just the background, progress bar and STUDIOS. When false it does not loop within the current screen (the timeline stops on the last frame), but every new loading screen replays the intro. |
 | `hold_seconds` | float | `1.5` | How long the STUDIOS logo is held after the animation; clamped to 0..5 seconds. |
+| `wait_for_animation` | boolean | `false` | Keeps the loading screen visible after loading completes until the intro has played once; animated_mojang only, waits at most 20 seconds. Animated sequence steps ignore this switch (see 13.3). |
 
 Timeline (seconds):
 
@@ -1459,3 +1464,57 @@ Colour parsing accepts an optional `#`; 6 digits get an `FF` alpha; 8 digits are
 - The STUDIOS logo is drawn below the logo at 30% of its height.
 
 All of this is implemented by `BakedMojangRender`; there are no per-frame JSON fields.
+
+## 13. Multi-screen loading sequences (`sequence`)
+
+A `sequence` reproduces the startup style of some games and modpacks: play the Canoe (or Mojang) intro in full, then automatically switch to a normal custom loading screen, and finally enter the game when mod loading finishes.
+
+### 13.1 Basic form
+
+The sequence root is still selected through `general.screen_config`, for example `screen_config=config:sequence`:
+
+```json
+{
+    "sequence": [
+        { "config": "config:animated", "until": "intro" },
+        { "config": "config:main_screen" }
+    ]
+}
+```
+
+- Only `sequence` is read from the root; its own `renders` are never drawn.
+- Each entry is one screen. `config` uses the same naming rules as `screen_config` (`config:xxx`, `modid:...`).
+- The last screen stays visible until loading finishes (unless it is an animated step that completes, see 13.3).
+
+### 13.2 Step fields
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `config` | string | none | Required. Configuration shown for this step. |
+| `until` | string | empty | `intro` switches to the next step after the animated_mojang intro has played once. Any other value logs a warning and is treated as unset. |
+| `seconds` | number | `-1` | When greater than 0, switches after that many seconds; takes priority over `until`. |
+
+Switch rules:
+
+- `seconds > 0`: measured from the first frame of that screen.
+- `until: intro` (or no `until` and the screen contains animated_mojang): switch when the intro completes.
+- A non-final step with neither `seconds` nor `until` that has no animation is held until loading finishes; later steps never run and a warning is logged at startup.
+- If an animated step has not finished after 60 seconds (for example because rendering failed), a warning is logged and the next step is forced.
+
+### 13.3 Interaction with loading completion
+
+- The last step ends as soon as loading finishes (identical to a single-screen configuration).
+- If loading finishes before an **animated step** has completed, the sequence does not advance to later screens: it waits for the current intro to finish and then enters the game directly. This guarantees "play Canoe fully, then enter the game" without a flash of the following screen.
+- Animated sequence steps therefore do not depend on `animated_mojang.wait_for_animation`: whenever the active screen is an animated step, loading completion waits for it (at most 20 seconds, the same limit as `wait_for_animation`).
+
+### 13.4 Implementation notes and limits
+
+- All steps are parsed and baked once in `ClsManager.load()`; switching only creates a new `MinecraftDisplayerRenderer` and never re-reads JSON.
+- Each step bakes into its own child expression context, so `constants`/`functions` do not leak between steps, while all steps still see the global variables (`time`, `percentage`, `status`, ...).
+- Nested `sequence` arrays are not supported; they are ignored with a warning.
+- Missing or unbakeable steps are skipped; if nothing usable remains, CLS shows its simple fallback screen.
+- Restart the game after editing the sequence or any step JSON.
+
+### 13.5 The first-launch example
+
+On first launch, if `config/customloadingscreen/example.json` does not exist, CLS writes a commented sequence template. It is **not** enabled automatically and never overwrites an existing file; create the `config:animated` and `config:main_screen` configurations yourself, then set `screen_config=config:example`.

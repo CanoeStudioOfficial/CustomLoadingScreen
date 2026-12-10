@@ -19,6 +19,7 @@ public final class AnimatedMojangConfig {
 
     public static final boolean playSound;
     public static final boolean onlyPlayOnce;
+    public static final boolean waitForAnimation;
     public static final float holdSeconds;
     public static final boolean overrideColors;
     public static final String customLogo;
@@ -51,6 +52,11 @@ public final class AnimatedMojangConfig {
         onlyPlayOnce = cfg.getBoolean(
             "only_play_once", CATEGORY, true,
             "Only play the intro once per game launch. When false the intro loops while the loading screen is visible."
+        );
+        waitForAnimation = cfg.getBoolean(
+            "wait_for_animation", CATEGORY, false,
+            "Keep the loading screen visible until the animated logo intro has finished,"
+                + "\neven if mod loading is already complete. Useful for modpacks that want the intro to play in full."
         );
 
         Property hold = cfg.get(
