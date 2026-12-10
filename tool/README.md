@@ -60,11 +60,12 @@ canoe_frames/
 config/customloadingscreen/canoe_frames/
 ```
 
-然后在 `config/customloadingscreen.cfg` 中设置：
+先把 `docs/examples/builtin/config/animated_mojang.json` 复制到
+`config/customloadingscreen/animated_mojang.json`，然后在 `config/customloadingscreen.cfg` 中设置：
 
 ```properties
 general {
-    S:screen_config=builtin/animated_mojang
+    S:screen_config=config:animated_mojang
 }
 
 animated_mojang {

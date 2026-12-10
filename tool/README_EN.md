@@ -62,11 +62,13 @@ Put the frame folder under the game instance:
 config/customloadingscreen/canoe_frames/
 ```
 
-Then set the following in `config/customloadingscreen.cfg`:
+First copy `docs/examples/builtin/config/animated_mojang.json` to
+`config/customloadingscreen/animated_mojang.json`, then set the following in
+`config/customloadingscreen.cfg`:
 
 ```properties
 general {
-    S:screen_config=builtin/animated_mojang
+    S:screen_config=config:animated_mojang
 }
 
 animated_mojang {
