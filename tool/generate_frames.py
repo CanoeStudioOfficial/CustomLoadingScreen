@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""银河文乱码 → 英文解码动画帧生成器。
+"""Mojang 风格文字动画帧生成器。
 
-生成一组透明 PNG 帧，可直接用于 CustomLoadingScreen 的 custom_frame_dir。
-默认风格模仿 Mojang 加载动画：外星字形先做立体翻滚，再逐字溶解成目标文字。
+默认（--style mojang）模仿 Mojang 加载动画：字母柔和浮现、轻微果冻式摆动，
+成形后仍保持细微浮动和扫光，不会定格。
+--style decode 保留旧版“外星字形乱码 → 文字”的溶解效果。
 
 依赖：Pillow、numpy（见 requirements.txt）。
 """
@@ -226,7 +227,13 @@ def main() -> None:
         description="生成银河文乱码 → 英文解码动画帧（CustomLoadingScreen custom_frame_dir 格式）。",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    parser.add_argument("--text", default="CANOE", help="最终要解码出的文字")
+    parser.add_argument("--text", default="CANOE", help="最终要显示的文字")
+    parser.add_argument(
+        "--style",
+        choices=("mojang", "decode"),
+        default="mojang",
+        help="mojang：字母浮现并持续轻微摆动；decode：旧的乱码溶解效果",
+    )
     parser.add_argument("--output", default="frames", help="帧输出目录")
     parser.add_argument("--frames", type=int, default=79, help="帧数")
     parser.add_argument("--width", type=int, default=2400, help="画布宽度")
@@ -297,28 +304,30 @@ def main() -> None:
         render_latin(character, font_path, font_size)[0] for character in args.text
     ]
 
-    alien_images = load_alien_glyphs(alien_dir)
-    alien_orders = []
-    for index in range(len(args.text)):
-        order = list(range(len(alien_images)))
-        random.Random(args.seed + index).shuffle(order)
-        alien_orders.append(order)
-
+    alien_orders: list[list[int]] = []
     alien_sets: list[list[Image.Image]] = []
     slot_sizes: list[tuple[int, int]] = []
     noise_masks: list[np.ndarray] = []
-    for index in range(len(args.text)):
-        max_width = max(1, int(glyph_widths[index] * 1.2))
-        scaled = [
-            scale_alien(image, cap_height, max_width) for image in alien_images
-        ]
-        alien_sets.append(scaled)
-        slot_width = max([sprite.width for sprite in scaled] + [latin_sprites[index].width]) + 12
-        slot_height = max([sprite.height for sprite in scaled] + [latin_sprites[index].height]) + 12
-        slot_sizes.append((slot_width, slot_height))
-        noise_masks.append(
-            make_block_noise(slot_width, slot_height, args.block, args.seed + index * 131)
-        )
+
+    if args.style == "decode":
+        alien_images = load_alien_glyphs(alien_dir)
+        for index in range(len(args.text)):
+            order = list(range(len(alien_images)))
+            random.Random(args.seed + index).shuffle(order)
+            alien_orders.append(order)
+
+        for index in range(len(args.text)):
+            max_width = max(1, int(glyph_widths[index] * 1.2))
+            scaled = [
+                scale_alien(image, cap_height, max_width) for image in alien_images
+            ]
+            alien_sets.append(scaled)
+            slot_width = max([sprite.width for sprite in scaled] + [latin_sprites[index].width]) + 12
+            slot_height = max([sprite.height for sprite in scaled] + [latin_sprites[index].height]) + 12
+            slot_sizes.append((slot_width, slot_height))
+            noise_masks.append(
+                make_block_noise(slot_width, slot_height, args.block, args.seed + index * 131)
+            )
 
     def blend_at(slot: int, time: float) -> float:
         start = min(0.94, args.decode_base_start + slot * args.decode_stagger)
@@ -329,14 +338,68 @@ def main() -> None:
             return 1.0
         return smoothstep((time - start) / (end - start))
 
-    def render_frame(frame_number: int) -> Image.Image:
+    def render_mojang_frame(frame_number: int) -> Image.Image:
+        """Letters rise into place with a soft focus-in, then keep gently drifting and shimmering."""
+        time = frame_number / float(args.frames - 1)
+        reveal = smoothstep(min(1.0, time / 0.30))
+        blur = (1.0 - reveal) * 2.2
+        canvas = Image.new("RGBA", (args.width, args.height), (0, 0, 0, 0))
+
+        for slot, sprite in enumerate(latin_sprites):
+            center_x, center_y = centers[slot]
+            phase = slot * 0.85
+            angle = 1.8 * math.sin(time * math.tau * 2.0 + phase)
+            bob = 3.0 * math.sin(time * math.tau * 1.5 + phase * 1.3)
+            sway = 1.5 * math.sin(time * math.tau * 1.1 + phase * 0.7)
+            rise = (1.0 - reveal) * 16.0
+            scale = 1.0 + 0.012 * math.sin(time * math.tau * 1.3 + phase)
+
+            layer = sprite
+            if abs(scale - 1.0) > 1e-4:
+                layer = layer.resize(
+                    (max(1, int(layer.width * scale)), max(1, int(layer.height * scale))),
+                    Image.LANCZOS,
+                )
+            if abs(angle) > 0.05:
+                layer = layer.rotate(angle, resample=Image.BICUBIC, expand=True)
+            if blur > 0.05:
+                layer = layer.filter(ImageFilter.GaussianBlur(blur))
+
+            if reveal < 0.999:
+                array = np.array(layer)
+                array[..., 3] = (array[..., 3].astype(np.float32) * reveal).astype(np.uint8)
+                layer = Image.fromarray(array)
+
+            canvas.alpha_composite(
+                layer,
+                (
+                    int(center_x - layer.width / 2.0 + sway),
+                    int(center_y - layer.height / 2.0 + bob + rise),
+                ),
+            )
+
+        # A soft highlight band sweeps across the word, like the light moving over the Mojang logo.
+        sweep = (time * 1.6) % 1.0
+        center = (-0.25 + 1.5 * sweep) * args.width
+        xs = np.arange(args.width, dtype=np.float32)
+        band = np.exp(-((xs - center) / (args.width * 0.09)) ** 2) * 0.22
+        array = np.array(canvas).astype(np.float32)
+        array[..., :3] = np.clip(array[..., :3] * (1.0 + band[None, :, None]), 0.0, 255.0)
+        return Image.fromarray(array.astype(np.uint8))
+
+    def render_decode_frame(frame_number: int) -> Image.Image:
         time = frame_number / float(args.frames - 1)
         canvas = Image.new("RGBA", (args.width, args.height), (0, 0, 0, 0))
 
         for slot in range(len(args.text)):
             center_x, center_y = centers[slot]
             blend = blend_at(slot, time)
-            alien_layer = alien_sets[slot][alien_orders[slot][0]]
+            order = alien_orders[slot]
+            glyph_count = len(order)
+            # Cycle through the alien glyphs (garbled flicker) until this slot starts dissolving.
+            scramble_time = min(time, min(0.94, args.decode_base_start + slot * args.decode_stagger))
+            pick = int(scramble_time * 24.0 + slot * 3) % max(1, glyph_count)
+            alien_layer = alien_sets[slot][order[pick]]
             latin = latin_sprites[slot]
 
             if blend <= 0.0:
@@ -353,12 +416,14 @@ def main() -> None:
                     slot_sizes[slot],
                 )
 
-            bob = 0
+            bob = 0.0
+            sway = 0.0
             if blend < 0.95:
                 wobble = 1.0 - blend
-                yaw = wobble * (34.0 + 16.0 * math.sin(frame_number * 0.23 + slot * 1.7))
-                pitch = wobble * (18.0 + 10.0 * math.sin(frame_number * 0.31 + slot * 2.3))
-                scale_x = max(0.24, abs(math.cos(math.radians(yaw))))
+                # One full backwards tumble over the clip, plus a wobble that fades as the letters form.
+                yaw = -360.0 * time + wobble * 26.0 * math.sin(time * math.tau * 3.0 + slot * 1.7)
+                pitch = wobble * (16.0 + 10.0 * math.sin(time * math.tau * 2.2 + slot * 2.3))
+                scale_x = max(0.14, abs(math.cos(math.radians(yaw))))
                 scale_y = max(0.38, abs(math.cos(math.radians(pitch))))
                 layer = layer.resize(
                     (
@@ -378,17 +443,26 @@ def main() -> None:
                 angle = wobble * 4.0 * math.sin(frame_number * 0.23 + slot * 1.1)
                 if abs(angle) > 0.05:
                     layer = layer.rotate(angle, resample=Image.BICUBIC, expand=True)
-                bob = int(4.0 * math.sin(frame_number * 0.45 + slot) * wobble)
+                bob = 4.0 * math.sin(frame_number * 0.45 + slot) * wobble
+            else:
+                # After the word has formed, keep a gentle drift so the last frames never freeze.
+                sway = 1.5 * math.sin(time * math.tau * 1.1 + slot * 0.7)
+                angle = 1.1 * math.sin(time * math.tau * 1.6 + slot * 0.9)
+                if abs(angle) > 0.05:
+                    layer = layer.rotate(angle, resample=Image.BICUBIC, expand=True)
+                bob = 2.0 * math.sin(time * math.tau * 1.4 + slot * 1.3)
 
             canvas.alpha_composite(
                 layer,
                 (
-                    int(center_x - layer.width / 2.0),
-                    int(center_y - layer.height / 2.0) + bob,
+                    int(center_x - layer.width / 2.0 + sway),
+                    int(center_y - layer.height / 2.0 + bob),
                 ),
             )
 
         return canvas
+
+    render_frame = render_mojang_frame if args.style == "mojang" else render_decode_frame
 
     output_dir.mkdir(parents=True, exist_ok=True)
     for old_frame in glob.glob(str(output_dir / "frame_*.png")):
