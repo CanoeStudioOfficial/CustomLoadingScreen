@@ -21,6 +21,7 @@
 10. [示例目录完整清单（52 个文件）](#10-示例目录完整清单52-个文件)
 11. [迁移与排错](#11-迁移与排错)
 12. [animated_mojang 动画配置](#12-animated_mojang-动画配置)
+13. [启动前置动画（animation）](#13-启动前置动画animation)
 
 ## 1. 运行机制与默认行为
 
@@ -38,6 +39,13 @@ CLS 的运行时选项位于 `config/customloadingscreen.cfg`（Forge 配置格�
 | `general.use_frame` | `false` | 是否额外开启独立的帧窗口（FrameDisplayer），与 JSON 配置无关。 |
 | `performance.texture_clear_interval` | `10` | 纹理在多少秒未使用后被释放；`0` 表示不释放。只影响纹理，不影响 JSON 文本。 |
 | `debug.resource_loading` | `false` | 输出资源和 `config:` 文件查找日志，排错时很有用。 |
+| `animation.frame_dir` | 空字符串 | 启动前置动画的帧目录（文件系统路径，相对游戏目录）。为空表示不播放动画，详见第 13 节。 |
+| `animation.frame_delay` | `0.04` | 每帧显示时间（秒），`0.005` 到 `1.0`。 |
+| `animation.fade_out` | `1.0` | 最后一帧淡出时长（秒），`0` 表示直接消失。 |
+| `animation.scale_up` | `false` | 屏幕比帧大时是否允许放大。 |
+| `animation.scale_down` | `true` | 屏幕比帧小时是否允许缩小。 |
+| `animation.filter` | `true` | 缩放时使用线性过滤（否则最近邻）。 |
+| `animation.background` | `000000` | 动画背景色，十六进制 RGB。 |
 
 `screen_config` 的特殊值：
 
@@ -53,7 +61,7 @@ CLS 的运行时选项位于 `config/customloadingscreen.cfg`（Forge 配置格�
    - 需要原版界面时调用 `runOriginal()`；
    - 否则调用 CLS 的 `runCustom()`，最终进入 `MainSplashRenderer.run()`。
 2. 在 `FMLConstructionEvent` 阶段执行 `MainSplashRenderer.onReachConstruct()`，此时调用 `ClsManager.load()` 读取并烘焙配置。
-3. 启动最初约 2.5 秒仍绘制 Forge 自带的 Mojang 标志，之后才切换到自定义画面或 CLS 简单回退画面。
+3. 如果有 `animation.frame_dir` 帧动画，先完整播放该动画（见第 13 节）；否则启动最初约 2.5 秒绘制 Forge 自带的 Mojang 标志，之后才切换到自定义画面或 CLS 简单回退画面。
 4. 每帧由 `MinecraftDisplayerRenderer.render()`：
    - 更新 `time`、`percentage`、`status`、`sub_status`、`is_reloading`、屏幕尺寸和 Forge 进度条变量；
    - 按数组顺序绘制 `renders`；
@@ -1462,3 +1470,54 @@ general {
 - STUDIOS 标志绘制在标志下方，高度为标志高度的 30%。
 
 以上行为均由 `BakedMojangRender` 实现，不存在 JSON 级别的逐帧字段。
+
+## 13. 启动前置动画（animation）
+
+`animation` 是一个可选的启动前置阶段：在 CLS 加载界面出现之前，先全屏播放一段编号帧动画（复刻 SplashAnimation 的效果），播完并淡出后自动进入正常的 CLS 加载界面。它与 JSON 配置完全独立，也不依赖任何 coremod。
+
+### 13.1 配置
+
+所有选项都在 `config/customloadingscreen.cfg` 的 `animation` 段，没有单独的配置文件：
+
+```ini
+animation {
+    S:frame_dir=animation
+    F:frame_delay=0.04
+    F:fade_out=1.0
+    B:scale_up=false
+    B:scale_down=true
+    B:filter=true
+    S:background=000000
+}
+```
+
+| 选项 | 默认值 | 含义 |
+| --- | --- | --- |
+| `frame_dir` | 空 | 帧目录。**文件系统路径**，相对游戏工作目录（开发环境是 `run/`），可填绝对路径；不是 `ResourceLocation`，不支持 `config:` / `modid:` 前缀。为空表示关闭动画。 |
+| `frame_delay` | `0.04` | 每帧显示时间（秒），范围 `0.005` 到 `1.0`；`0.04` 约等于 25fps。 |
+| `fade_out` | `1.0` | 最后一帧淡出时长（秒），`0` 表示立即切换。 |
+| `scale_up` | `false` | 屏幕比帧大时是否放大。 |
+| `scale_down` | `true` | 屏幕比帧小时是否缩小。 |
+| `filter` | `true` | 缩放使用线性过滤；`false` 为最近邻（像素风更锐利）。 |
+| `background` | `000000` | 动画背后的纯色背景，十六进制 RGB，可带或不带 `#`。 |
+
+### 13.2 帧文件
+
+- 目录里的图片按文件名中的第一段连续数字排序，`000.png`、`0001.png`、`frame_0001.png` 都可以。
+- 没有数字的文件会被忽略；目录为空或不存在时动画自动关闭。
+- 建议所有帧尺寸一致；首帧尺寸决定纹理大小和缩放基准。
+
+### 13.3 播放流程
+
+1. 动画激活时，加载界面的每一帧都先交给动画渲染，CLS 的 JSON 界面不会同时绘制。
+2. 按 `elapsed / frame_delay` 取当前帧；最后一帧播完后按 `fade_out` 淡出。
+3. 淡出结束、动画标记完成后，才进入正常的 CLS 加载界面（或 Forge 原版界面）。
+4. 如果 mod 加载在动画结束前就完成了，加载线程会等待动画播完（最多 20 秒），然后进度条补满 100%，再进入游戏，不会截断开场。
+5. 首帧读取失败或图片超过 GPU 最大纹理尺寸时，记录警告并直接跳过动画，不影响正常加载。
+
+### 13.4 实现说明
+
+- 动画由 `SplashAnimationStage` 实现，运行在 CLS 已有的 splash 渲染循环中，不替换 Forge 的 `SplashProgress`。
+- 使用一张可复用的 GL 纹理（尺寸为帧尺寸的最小 2 次幂），每帧通过 `glTexSubImage2D` 更新。
+- 独立的守护线程按 `frame_delay` 预读 PNG 到有界队列，避免磁盘 IO 卡住渲染。
+- 修改配置或帧文件后需要重启游戏。

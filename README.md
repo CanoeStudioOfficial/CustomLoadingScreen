@@ -9,6 +9,8 @@ Custom loading screens are defined with JSON files. See the documentation and ex
 
 Leave `general.screen_config` empty in `config/customloadingscreen.cfg` to keep the vanilla/Forge loading screen.
 
+Optionally, the `animation` category in the same config plays a full-screen frame intro before the loading screen (SplashAnimation-style, no extra mod needed).
+
 ## Building from scratch
 Clone this repository into an empty folder
 

@@ -21,6 +21,7 @@ This is the complete reference for CustomLoadingScreen (CLS) JSON loading screen
 10. [Complete example catalogue (52 files)](#10-complete-example-catalogue-52-files)
 11. [Migration and troubleshooting](#11-migration-and-troubleshooting)
 12. [animated_mojang animation configuration](#12-animated_mojang-animation-configuration)
+13. [Pre-loading animation (`animation`)](#13-pre-loading-animation-animation)
 
 ## 1. Runtime behaviour and defaults
 
@@ -38,6 +39,13 @@ Runtime options live in `config/customloadingscreen.cfg` (Forge configuration fo
 | `general.use_frame` | `false` | Enables the separate frame window (FrameDisplayer). Unrelated to JSON. |
 | `performance.texture_clear_interval` | `10` | Seconds after which unused textures are released; `0` disables clearing. Affects textures only, never JSON text. |
 | `debug.resource_loading` | `false` | Logs resource and `config:` file lookups; very useful when diagnosing missing files. |
+| `animation.frame_dir` | empty | Frame directory for the pre-loading animation (filesystem path relative to the game directory). Empty disables it; see section 13. |
+| `animation.frame_delay` | `0.04` | Time each frame is shown, in seconds (`0.005` to `1.0`). |
+| `animation.fade_out` | `1.0` | Fade-out duration for the last frame, in seconds; `0` switches instantly. |
+| `animation.scale_up` | `false` | Allow scaling up when the screen is larger than the frames. |
+| `animation.scale_down` | `true` | Allow scaling down when the screen is smaller than the frames. |
+| `animation.filter` | `true` | Linear filtering while scaling (otherwise nearest neighbour). |
+| `animation.background` | `000000` | Background colour behind the animation, hex RGB. |
 
 Special values of `screen_config`:
 
@@ -53,7 +61,7 @@ Special values of `screen_config`:
    - when the vanilla screen is wanted, it calls `runOriginal()`;
    - otherwise it calls CLS's `runCustom()`, which ends up in `MainSplashRenderer.run()`.
 2. During `FMLConstructionEvent`, `MainSplashRenderer.onReachConstruct()` calls `ClsManager.load()` to read and bake the configuration.
-3. For roughly the first 2.5 seconds Forge's own Mojang logo is still drawn; only after that does the custom screen (or the CLS simple fallback) appear.
+3. If `animation.frame_dir` is set, that frame animation plays in full first (see section 13); otherwise Forge's own Mojang logo is drawn for roughly the first 2.5 seconds before the custom screen (or the CLS simple fallback) appears.
 4. On every frame, `MinecraftDisplayerRenderer.render()`:
    - updates `time`, `percentage`, `status`, `sub_status`, `is_reloading`, the screen size and the Forge progress-bar values;
    - draws `renders` in array order;
@@ -1459,3 +1467,54 @@ Colour parsing accepts an optional `#`; 6 digits get an `FF` alpha; 8 digits are
 - The STUDIOS logo is drawn below the logo at 30% of its height.
 
 All of this is implemented by `BakedMojangRender`; there are no per-frame JSON fields.
+
+## 13. Pre-loading animation (`animation`)
+
+`animation` is an optional pre-loading stage: before the CLS loading screen appears, a numbered-frame animation (like the SplashAnimation mod) plays full-screen, fades out, and then the normal CLS screen continues. It is completely independent of the JSON configuration and needs no coremod.
+
+### 13.1 Configuration
+
+Every option lives in the `animation` category of `config/customloadingscreen.cfg`; there is no separate config file:
+
+```ini
+animation {
+    S:frame_dir=animation
+    F:frame_delay=0.04
+    F:fade_out=1.0
+    B:scale_up=false
+    B:scale_down=true
+    B:filter=true
+    S:background=000000
+}
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `frame_dir` | empty | Frame directory. A **filesystem path** relative to the game working directory (the `run/` folder in a dev workspace); absolute paths work too. It is not a `ResourceLocation`, so `config:` / `modid:` prefixes are not supported. Empty disables the animation. |
+| `frame_delay` | `0.04` | Time each frame is shown, in seconds (`0.005` to `1.0`); `0.04` is roughly 25 fps. |
+| `fade_out` | `1.0` | Fade-out duration for the last frame in seconds; `0` switches immediately. |
+| `scale_up` | `false` | Allow scaling up when the screen is bigger than the frames. |
+| `scale_down` | `true` | Allow scaling down when the screen is smaller than the frames. |
+| `filter` | `true` | Linear filtering while scaling; `false` uses nearest neighbour (sharper for pixel art). |
+| `background` | `000000` | Solid background colour behind the animation, hex RGB, with or without `#`. |
+
+### 13.2 Frame files
+
+- Images are sorted by the first run of digits in the file name, so `000.png`, `0001.png` and `frame_0001.png` all work.
+- Files without digits are ignored; a missing or empty directory disables the animation.
+- Keep all frames the same size; the first frame defines the texture size and the scaling base.
+
+### 13.3 Playback
+
+1. While the animation is active, every splash frame is drawn by it; the CLS JSON screen is not drawn at the same time.
+2. The current frame is `elapsed / frame_delay`; after the last frame it fades out over `fade_out`.
+3. Once the fade completes, the normal CLS loading screen (or Forge's original screen) continues.
+4. If mod loading finishes before the animation ends, the loading thread waits for it (at most 20 seconds), then the progress bar fills to 100% before the game opens, so the intro is never cut off.
+5. If the first frame cannot be read or the image exceeds the GPU's maximum texture size, a warning is logged and the animation is skipped.
+
+### 13.4 Implementation notes
+
+- Implemented by `SplashAnimationStage` inside CLS's existing splash loop; Forge's `SplashProgress` is not replaced.
+- One reusable GL texture (padded to the next power of two) is updated per frame with `glTexSubImage2D`.
+- A daemon thread pre-reads PNGs into a bounded queue at `frame_delay`, so disk I/O never blocks rendering.
+- Restart the game after changing the configuration or the frame files.
