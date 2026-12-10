@@ -1,0 +1,418 @@
+#!/usr/bin/env python3
+"""银河文乱码 → 英文解码动画帧生成器。
+
+生成一组透明 PNG 帧，可直接用于 CustomLoadingScreen 的 custom_frame_dir。
+默认风格模仿 Mojang 加载动画：外星字形先乱码滚动，再逐字溶解成目标文字。
+
+依赖：Pillow、numpy（见 requirements.txt）。
+"""
+from __future__ import annotations
+
+import argparse
+import glob
+import math
+import random
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+
+DEFAULT_FONTS = [
+    r"C:\Windows\Fonts\ARLRDBD.TTF",
+    r"C:\Windows\Fonts\ariblk.ttf",
+    r"C:\Windows\Fonts\arialbd.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+]
+
+
+def parse_color(value: str) -> tuple[int, int, int, int]:
+    text = value.lstrip("#")
+    if len(text) == 6:
+        text += "FF"
+    if len(text) != 8:
+        raise argparse.ArgumentTypeError("颜色格式应为 RRGGBB 或 RRGGBBAA")
+    return tuple(int(text[index:index + 2], 16) for index in (0, 2, 4, 6))
+
+
+def find_font(explicit: str) -> str:
+    if explicit:
+        path = Path(explicit)
+        if not path.is_file():
+            raise SystemExit("字体文件不存在：%s" % path)
+        return str(path)
+    for candidate in DEFAULT_FONTS:
+        if Path(candidate).is_file():
+            return candidate
+    raise SystemExit("未找到默认字体，请使用 --font 指定一个 TTF/OTF 文件。")
+
+
+def measure_text(font: ImageFont.FreeTypeFont, text: str) -> tuple[list[tuple[int, int, int, int]], list[int], list[int]]:
+    scratch = ImageDraw.Draw(Image.new("L", (8, 8)))
+    boxes = []
+    widths = []
+    heights = []
+    for character in text:
+        if character.strip() == "":
+            boxes.append((0, 0, 0, 0))
+            widths.append(0)
+            heights.append(0)
+            continue
+        box = scratch.textbbox((0, 0), character, font=font)
+        boxes.append(box)
+        widths.append(max(1, box[2] - box[0]))
+        heights.append(max(1, box[3] - box[1]))
+    return boxes, widths, heights
+
+
+def pick_font_size(
+    font_path: str,
+    text: str,
+    tracking_ratio: float,
+    max_width: float,
+    max_height: float,
+    explicit_size: int,
+) -> tuple[int, list[tuple[int, int, int, int]], list[int], list[int], int, int, int]:
+    if explicit_size > 0:
+        font = ImageFont.truetype(font_path, explicit_size)
+        boxes, widths, heights = measure_text(font, text)
+        tracking = int(explicit_size * tracking_ratio)
+        total = sum(widths) + tracking * (len(text) - 1)
+        return explicit_size, boxes, widths, heights, tracking, total, max(heights)
+
+    best = None
+    for size in range(12, 1200, 2):
+        font = ImageFont.truetype(font_path, size)
+        boxes, widths, heights = measure_text(font, text)
+        tracking = int(size * tracking_ratio)
+        total = sum(widths) + tracking * (len(text) - 1)
+        cap_height = max(heights)
+        if total <= max_width and cap_height <= max_height:
+            best = (size, boxes, widths, heights, tracking, total, cap_height)
+        else:
+            break
+    if best is None:
+        raise SystemExit("文字太长或画布太小，请减小 --tracking、增加画布尺寸，或缩短 --text。")
+    return best
+
+
+def render_latin(character: str, font_path: str, size: int) -> tuple[Image.Image, int, int]:
+    if character.strip() == "":
+        return Image.new("RGBA", (1, 1), (0, 0, 0, 0)), 1, 1
+
+    scale = 2
+    font = ImageFont.truetype(font_path, size * scale)
+    scratch = ImageDraw.Draw(Image.new("L", (8, 8)))
+    box = scratch.textbbox((0, 0), character, font=font)
+    glyph_width = max(1, box[2] - box[0])
+    glyph_height = max(1, box[3] - box[1])
+    depth = max(8, int(size * scale * 0.022))
+    stroke = max(2, int(size * scale * 0.006))
+    padding = depth + stroke + 8
+    sprite = Image.new(
+        "RGBA",
+        (glyph_width + padding * 2, glyph_height + padding * 2),
+        (0, 0, 0, 0),
+    )
+    draw = ImageDraw.Draw(sprite)
+    origin_x = padding - box[0]
+    origin_y = padding - box[1]
+    draw.text(
+        (origin_x + depth, origin_y + depth),
+        character,
+        font=font,
+        fill=(198, 198, 198, 255),
+    )
+    draw.text(
+        (origin_x, origin_y),
+        character,
+        font=font,
+        fill=(255, 255, 255, 255),
+        stroke_width=stroke,
+        stroke_fill=(214, 214, 214, 255),
+    )
+    sprite = sprite.resize(
+        (max(1, sprite.width // scale), max(1, sprite.height // scale)),
+        Image.LANCZOS,
+    )
+    return sprite, glyph_width // scale, glyph_height // scale
+
+
+def load_alien_glyphs(alien_dir: Path) -> list[Image.Image]:
+    paths = sorted(glob.glob(str(alien_dir / "*.png")))
+    if not paths:
+        raise SystemExit("外星字形目录中没有 PNG：%s" % alien_dir)
+    return [Image.open(path).convert("RGBA") for path in paths]
+
+
+def scale_alien(image: Image.Image, target_height: int, max_width: int) -> Image.Image:
+    ratio = target_height / float(image.height)
+    width = max(1, int(image.width * ratio))
+    height = target_height
+    if width > max_width:
+        ratio = max_width / float(image.width)
+        width = max_width
+        height = max(1, int(image.height * ratio))
+    return image.resize((width, height), Image.LANCZOS)
+
+
+def make_block_noise(width: int, height: int, block: int, seed: int) -> np.ndarray:
+    blocks_x = (width + block - 1) // block
+    blocks_y = (height + block - 1) // block
+    rng = np.random.default_rng(seed)
+    noise = rng.random((blocks_y, blocks_x)).astype(np.float32)
+    noise = np.repeat(np.repeat(noise, block, axis=0), block, axis=1)
+    return noise[:height, :width]
+
+
+def compose_centered(base: Image.Image, sprite: Image.Image) -> None:
+    base.alpha_composite(
+        sprite,
+        ((base.width - sprite.width) // 2, (base.height - sprite.height) // 2),
+    )
+
+
+def dissolve(
+    alien: Image.Image,
+    latin: Image.Image,
+    noise: np.ndarray,
+    blend: float,
+    sharpness: float,
+    slot_size: tuple[int, int],
+) -> Image.Image:
+    width, height = slot_size
+    alien_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    latin_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    compose_centered(alien_layer, alien)
+    compose_centered(latin_layer, latin)
+
+    alien_array = np.array(alien_layer)
+    latin_array = np.array(latin_layer)
+    threshold = np.clip((blend - noise) * sharpness, 0.0, 1.0)
+    alien_array[..., 3] = (alien_array[..., 3] * (1.0 - threshold)).astype(np.uint8)
+    latin_array[..., 3] = (latin_array[..., 3] * threshold).astype(np.uint8)
+
+    result = Image.fromarray(alien_array)
+    result.alpha_composite(Image.fromarray(latin_array))
+    return result
+
+
+def smoothstep(value: float) -> float:
+    return value * value * (3.0 - 2.0 * value)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="生成银河文乱码 → 英文解码动画帧（CustomLoadingScreen custom_frame_dir 格式）。",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
+    parser.add_argument("--text", default="CANOE", help="最终要解码出的文字")
+    parser.add_argument("--output", default="frames", help="帧输出目录")
+    parser.add_argument("--frames", type=int, default=79, help="帧数")
+    parser.add_argument("--width", type=int, default=2400, help="画布宽度")
+    parser.add_argument("--height", type=int, default=514, help="画布高度")
+    parser.add_argument("--font", default="", help="TTF/OTF 字体路径；留空则自动查找")
+    parser.add_argument("--font-size", type=int, default=0, help="字号；0 表示按画布自动适配")
+    parser.add_argument("--alien-dir", default=str(SCRIPT_DIR / "alien_glyphs"), help="外星字形 PNG 目录")
+    parser.add_argument("--tracking", type=float, default=0.06, help="字距（相对字号的比例）")
+    parser.add_argument("--max-width-ratio", type=float, default=0.82, help="文字最大宽度占画布比例")
+    parser.add_argument("--max-height-ratio", type=float, default=0.70, help="文字最大高度占画布比例")
+    parser.add_argument("--decode-base-start", type=float, default=0.34, help="第一个字的解码开始时间（0~1）")
+    parser.add_argument("--decode-stagger", type=float, default=0.07, help="每个字解码开始时间的错峰")
+    parser.add_argument("--decode-duration", type=float, default=0.20, help="单个字解码持续时间（0~1）")
+    parser.add_argument("--scramble-step", type=float, default=2.5, help="乱码阶段每隔多少帧切换一次外星字形")
+    parser.add_argument("--block", type=int, default=10, help="溶解噪声的方块尺寸")
+    parser.add_argument("--dissolve-sharpness", type=float, default=6.0, help="溶解边缘锐度")
+    parser.add_argument("--seed", type=int, default=20261209, help="随机种子")
+    parser.add_argument("--preview", default="", help="预览图输出路径；留空则输出到 <output>/preview.png")
+    parser.add_argument("--no-preview", action="store_true", help="不生成预览图")
+    parser.add_argument("--background", type=parse_color, default=parse_color("#282828"), help="预览图背景色")
+    args = parser.parse_args()
+
+    if args.frames < 2:
+        raise SystemExit("--frames 至少为 2")
+    if args.width < 16 or args.height < 16:
+        raise SystemExit("画布尺寸过小")
+    if not args.text:
+        raise SystemExit("--text 不能为空")
+    if "\n" in args.text or "\r" in args.text:
+        raise SystemExit("--text 暂不支持换行")
+
+    font_path = find_font(args.font)
+    output_dir = Path(args.output).resolve()
+    alien_dir = Path(args.alien_dir).resolve()
+
+    (
+        font_size,
+        boxes,
+        glyph_widths,
+        glyph_heights,
+        tracking,
+        total_width,
+        cap_height,
+    ) = pick_font_size(
+        font_path,
+        args.text,
+        args.tracking,
+        args.width * args.max_width_ratio,
+        args.height * args.max_height_ratio,
+        args.font_size,
+    )
+
+    print("字体：", font_path)
+    print("字号：", font_size, "总宽：", total_width, "字高：", cap_height, "字距：", tracking)
+
+    baseline = args.height / 2.0 + cap_height / 2.0 - 2
+    cursor = (args.width - total_width) / 2.0
+    centers: list[tuple[float, float]] = []
+    for index in range(len(args.text)):
+        centers.append(
+            (
+                cursor + glyph_widths[index] / 2.0,
+                baseline - glyph_heights[index] / 2.0,
+            )
+        )
+        cursor += glyph_widths[index] + tracking
+
+    latin_sprites = [
+        render_latin(character, font_path, font_size)[0] for character in args.text
+    ]
+
+    alien_images = load_alien_glyphs(alien_dir)
+    alien_orders = []
+    for index in range(len(args.text)):
+        order = list(range(len(alien_images)))
+        random.Random(args.seed + index).shuffle(order)
+        alien_orders.append(order)
+
+    alien_sets: list[list[Image.Image]] = []
+    slot_sizes: list[tuple[int, int]] = []
+    noise_masks: list[np.ndarray] = []
+    for index in range(len(args.text)):
+        max_width = max(1, int(glyph_widths[index] * 1.2))
+        scaled = [
+            scale_alien(image, cap_height, max_width) for image in alien_images
+        ]
+        alien_sets.append(scaled)
+        slot_width = max([sprite.width for sprite in scaled] + [latin_sprites[index].width]) + 12
+        slot_height = max([sprite.height for sprite in scaled] + [latin_sprites[index].height]) + 12
+        slot_sizes.append((slot_width, slot_height))
+        noise_masks.append(
+            make_block_noise(slot_width, slot_height, args.block, args.seed + index * 131)
+        )
+
+    def alien_index(slot: int, time: float) -> int:
+        phase = int(time * (args.frames - 1) / max(0.01, args.scramble_step))
+        order = alien_orders[slot]
+        return order[(phase + slot) % len(order)]
+
+    def blend_at(slot: int, time: float) -> float:
+        start = min(0.94, args.decode_base_start + slot * args.decode_stagger)
+        end = min(1.0, start + args.decode_duration)
+        if time <= start:
+            return 0.0
+        if time >= end:
+            return 1.0
+        return smoothstep((time - start) / (end - start))
+
+    def render_frame(frame_number: int) -> Image.Image:
+        time = frame_number / float(args.frames - 1)
+        canvas = Image.new("RGBA", (args.width, args.height), (0, 0, 0, 0))
+
+        for slot in range(len(args.text)):
+            center_x, center_y = centers[slot]
+            blend = blend_at(slot, time)
+            alien = alien_sets[slot][alien_index(slot, time)]
+            latin = latin_sprites[slot]
+
+            if blend <= 0.0:
+                layer = alien
+            elif blend >= 1.0:
+                layer = latin
+            else:
+                layer = dissolve(
+                    alien,
+                    latin,
+                    noise_masks[slot],
+                    blend,
+                    args.dissolve_sharpness,
+                    slot_sizes[slot],
+                )
+
+            bob = 0
+            if blend < 0.95:
+                pulse = 1.0 + 0.012 * math.sin(frame_number / 2.5 + slot * 1.7)
+                if abs(pulse - 1.0) > 1e-4:
+                    layer = layer.resize(
+                        (
+                            max(1, int(layer.width * pulse)),
+                            max(1, int(layer.height * pulse)),
+                        ),
+                        Image.LANCZOS,
+                    )
+                bob = int(3.0 * math.sin(frame_number * 0.45 + slot) * (1.0 - blend))
+
+            canvas.alpha_composite(
+                layer,
+                (
+                    int(center_x - layer.width / 2.0),
+                    int(center_y - layer.height / 2.0) + bob,
+                ),
+            )
+
+        return canvas
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    for old_frame in glob.glob(str(output_dir / "frame_*.png")):
+        Path(old_frame).unlink()
+
+    print("正在生成", args.frames, "帧到", output_dir)
+    for frame_number in range(args.frames):
+        render_frame(frame_number).save(
+            output_dir / ("frame_%04d.png" % (frame_number + 1))
+        )
+        if (frame_number + 1) % 10 == 0 or frame_number == args.frames - 1:
+            print("已生成", frame_number + 1)
+
+    if not args.no_preview:
+        preview_path = (
+            Path(args.preview).resolve()
+            if args.preview
+            else output_dir / "preview.png"
+        )
+        preview_count = min(9, args.frames)
+        if preview_count == 9:
+            indices = [
+                round(1 + index * (args.frames - 1) / 8.0)
+                for index in range(9)
+            ]
+        else:
+            indices = list(range(1, args.frames + 1))
+        thumb_width = max(64, args.width // 5)
+        thumb_height = max(16, args.height // 5)
+        columns = 3
+        rows = (len(indices) + columns - 1) // columns
+        sheet = Image.new(
+            "RGBA",
+            (thumb_width * columns, thumb_height * rows),
+            args.background,
+        )
+        for position, number in enumerate(indices):
+            path = output_dir / ("frame_%04d.png" % number)
+            if not path.exists():
+                continue
+            image = Image.open(path).convert("RGBA")
+            image.thumbnail((thumb_width, thumb_height), Image.LANCZOS)
+            x = (position % columns) * thumb_width + (thumb_width - image.width) // 2
+            y = (position // columns) * thumb_height + (thumb_height - image.height) // 2
+            sheet.alpha_composite(image, (x, y))
+        sheet.convert("RGB").save(preview_path)
+        print("预览：", preview_path)
+
+    print("完成。")
+
+
+if __name__ == "__main__":
+    main()
