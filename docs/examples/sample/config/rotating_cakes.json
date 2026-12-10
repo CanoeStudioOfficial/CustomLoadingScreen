@@ -1,0 +1,21 @@
+{
+  "renders": [
+    "config:rotating_cake_top_left",
+    "config:rotating_cake_top_right",
+    "config:rotating_cake_bottom_left",
+    "config:rotating_cake_bottom_right",
+    "config:block_cake_side_4_wide",
+    "config:block_cake_inner_4_wide",
+    "config:text_status",
+    "config:text_percentage"
+  ],
+  "variables": {
+	"item_rotation": "time * 50"
+  },
+  "functions": [
+  ],
+  "factories": [
+  ],
+  "actions": [
+  ]
+}

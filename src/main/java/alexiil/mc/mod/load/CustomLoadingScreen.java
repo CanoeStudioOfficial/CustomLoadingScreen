@@ -1,12 +1,6 @@
 package alexiil.mc.mod.load;
 
-import java.io.BufferedOutputStream;
-import java.io.BufferedWriter;
 import java.io.File;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.io.OutputStream;
-import java.io.OutputStreamWriter;
 import java.util.Random;
 
 import net.minecraftforge.common.MinecraftForge;
@@ -60,16 +54,16 @@ public class CustomLoadingScreen {
         PROP_FRAME = CONFIG.get("general", "use_frame", false);
         PROP_USE_CUSTOM = CONFIG.get("general", "use_custom", true);
 
-        PROP_CONFIG = CONFIG.get("general", "screen_config", "builtin/random");
+        PROP_CONFIG = CONFIG.get("general", "screen_config", "");
         PROP_CONFIG.setComment(
-            "Sets the config to use for the custom loading screen. Use 'builtin/random' for a random loading screen on each load."
-                + "\nAlternatively you can prefix this with 'config/' to load from the 'config/customloadingscreen/' directory."
-                + "\nOr you can use 'sample/slideshow' to display images from config/customloadingscreen/slideshow_#.png."
-                + "\nOr you can set this to 'builtin/animated_mojang' to use the animated Mojang logo intro."
-                + "\nOr you can set this to 'config/example' to use the default example config."
+            "The JSON config to use for the custom loading screen."
+                + "\nLeave this empty to keep the vanilla/Forge loading screen."
+                + "\nPrefix with 'config/' to load from the 'config/customloadingscreen/' directory."
+                + "\nUse 'builtin/random' to pick one of 'random_configs' on each load."
+                + "\nSee docs/JSON_CONFIG.md for the JSON format and examples."
         );
 
-        String[] defaultRandoms = { "sample/default", "sample/white", "sample/scrolling", "sample_panorama_lower" };
+        String[] defaultRandoms = new String[0];
         PROP_CONFIG_RANDOMS = CONFIG.get("general", "random_configs", defaultRandoms);
 
         PROP_WAIT = CONFIG.get("general", "smooth_init", true);
@@ -107,13 +101,13 @@ public class CustomLoadingScreen {
         if ("builtin/random".equals(customName)) {
             String[] possible = PROP_CONFIG_RANDOMS.getStringList();
             if (possible.length == 0) {
-                CLSLog.info("No randoms! Defaulting to sample/generic_error...");
-                customConfigPath = "sample/generic_error";
+                CLSLog.info("No configs in 'random_configs', keeping the vanilla loading screen.");
+                customConfigPath = "";
             } else {
                 customConfigPath = possible[new Random().nextInt(possible.length)];
             }
         } else {
-            customConfigPath = customName == null ? "" : customName;
+            customConfigPath = customName == null ? "" : customName.trim();
         }
         useFrame = PROP_FRAME.getBoolean();
         if (useFrame) {
@@ -136,23 +130,11 @@ public class CustomLoadingScreen {
         if (!clsRoot.exists()) {
             clsRoot.mkdir();
         }
+    }
 
-        File clsExample = new File(clsRoot, "example.json");
-
-        if (!clsExample.exists()) {
-
-            try (OutputStream out = new FileOutputStream(clsExample)) {
-                BufferedOutputStream bos = new BufferedOutputStream(out);
-                BufferedWriter bw = new BufferedWriter(new OutputStreamWriter(bos));
-
-                writeExampleCfg(bw);
-
-                bw.flush();
-
-            } catch (IOException e) {
-                CLSLog.warn("Failed to write the example config file!", e);
-            }
-        }
+    /** @return true if the mod should leave Forge's original loading screen alone. */
+    public static boolean useVanillaSplash() {
+        return !useCustom || customConfigPath.isEmpty();
     }
 
     public static void finish() {
@@ -189,140 +171,5 @@ public class CustomLoadingScreen {
         if (CONFIG.hasChanged()) {
             CONFIG.save();
         }
-    }
-
-    private static void ln(BufferedWriter bw, String str) throws IOException {
-        bw.write(str.replace('#', '"'));
-        bw.newLine();
-    }
-
-    private static void writeExampleCfg(BufferedWriter bw) throws IOException {
-        // Exploded copy of "sample/config/default.json"
-        ln(bw, "{");
-        ln(bw, "    #renders#: [");
-        ln(bw, "        {");
-        ln(bw, "            #image#: {");
-        ln(bw, "                #parent#: #builtin/panorama#,");
-        ln(bw, "                #image#: #textures/gui/title/background/panorama_x.png#");
-        ln(bw, "            }");
-        ln(bw, "        },");
-        ln(bw, "        {");
-        ln(bw, "            #image#: {");
-        ln(bw, "                #parent#: #builtin/image#,");
-        ln(bw, "                #image#: #customloadingscreen:textures/generic/darkened_blur_horizontal_strip.png#,");
-        ln(bw, "                #position_type#: #CENTER#,");
-        ln(bw, "                #offset_pos#: #CENTER#,");
-        ln(bw, "                #position#: {");
-        ln(bw, "                    #x#: #0#,");
-        ln(bw, "                    #y#: #0#,");
-        ln(bw, "                    #width#: #screen_width#,");
-        ln(bw, "                    #height#: #100#");
-        ln(bw, "                },");
-        ln(bw, "                #texture#: {");
-        ln(bw, "                    #x#: #0#,");
-        ln(bw, "                    #y#: #0#,");
-        ln(bw, "                    #width#: #1#,");
-        ln(bw, "                    #height#: #1#");
-        ln(bw, "                }");
-        ln(bw, "            }");
-        ln(bw, "        },");
-        ln(bw, "        {");
-        ln(bw, "            #image#: {");
-        ln(bw, "                #parent#:#builtin/image#,");
-        ln(bw, "                #image#: #customloadingscreen:textures/progress_bars.png#,");
-        ln(bw, "                #position_type#: #CENTER#,");
-        ln(bw, "                #offset_pos#: #CENTER#,");
-        ln(bw, "                #position#:{");
-        ln(bw, "                    #x#: #0#,");
-        ln(bw, "                    #y#:#20#,");
-        ln(bw, "                    #width#:#182 * 2#,");
-        ln(bw, "                    #height#:#20#");
-        ln(bw, "                },");
-        ln(bw, "                #texture#:{");
-        ln(bw, "                    #x#: #0#,");
-        ln(bw, "                    #y#: #70 / 256.0#,");
-        ln(bw, "                    #width#: #182 / 256.0#,");
-        ln(bw, "                    #height#: #10 / 256.0#");
-        ln(bw, "                }");
-        ln(bw, "            }");
-        ln(bw, "        },");
-        ln(bw, "        {");
-        ln(bw, "            #image#: {");
-        ln(bw, "                #parent#: #builtin/image#,");
-        ln(bw, "                #image#: #customloadingscreen:textures/progress_bars.png#,");
-        ln(bw, "                #position_type#: #CENTER#,");
-        ln(bw, "                #offset_pos#: #CENTER#,");
-        ln(bw, "                #position#:{");
-        ln(bw, "                    #x#:#percentage * 182 - 182#,");
-        ln(bw, "                    #y#:#20#,");
-        ln(bw, "                    #width#:#percentage * 182 * 2#,");
-        ln(bw, "                    #height#:#20#");
-        ln(bw, "                },");
-        ln(bw, "                #texture#:{");
-        ln(bw, "                    #x#:#0#,");
-        ln(bw, "                    #y#:#80 / 256.0#,");
-        ln(bw, "                    #width#: #percentage * 182 / 256.0#,");
-        ln(bw, "                    #height#:#10 / 256.0#");
-        ln(bw, "                }");
-        ln(bw, "            }");
-        ln(bw, "        },");
-        ln(bw, "        {");
-        ln(bw, "            #image#: {");
-        ln(bw, "                #parent#: #builtin/text#,");
-        ln(bw, "                #image#: #textures/font/ascii.png#,");
-        ln(bw, "                #position_type#: #CENTER#,");
-        ln(bw, "                #offset_pos#: #CENTER#,");
-        ln(bw, "                #text#: #is_reloading ? status : (status  + ': ' + sub_status)#,");
-        ln(bw, "                #position#: {");
-        ln(bw, "                    #x#: #0#,");
-        ln(bw, "                    #y#: #-20#,");
-        ln(bw, "                    #width#: #0#,");
-        ln(bw, "                    #height#: #0#");
-        ln(bw, "                },");
-        ln(bw, "                #colour#:#0xFF_FF_FF_FF#");
-        ln(bw, "            }");
-        ln(bw, "        },");
-        ln(bw, "        {");
-        ln(bw, "            #image#: {");
-        ln(bw, "                #parent#: #builtin/text#,");
-        ln(bw, "                #image#: #textures/font/ascii.png#,");
-        ln(bw, "                #position_type#: #CENTER#,");
-        ln(bw, "                #offset_pos#: #CENTER#,");
-        ln(bw, "                #text#: #is_reloading ? sub_status : ''#,");
-        ln(bw, "                #position#: {");
-        ln(bw, "                    #x#: #0#,");
-        ln(bw, "                    #y#: #0#,");
-        ln(bw, "                    #width#: #0#,");
-        ln(bw, "                    #height#: #0#");
-        ln(bw, "                },");
-        ln(bw, "                #colour#:#0xFF_FF_FF_FF#");
-        ln(bw, "            }");
-        ln(bw, "        },");
-        ln(bw, "        {");
-        ln(bw, "            #image#: {");
-        ln(bw, "                #parent#: #builtin/text#,");
-        ln(bw, "                #image#: #textures/font/ascii.png#,");
-        ln(bw, "                #position_type#: #CENTER#,");
-        ln(bw, "                #offset_pos#: #CENTER#,");
-        ln(bw, "                #text#: #(floor(percentage * 100)) + '%'#,");
-        ln(bw, "                #position#: {");
-        ln(bw, "                    #x#: #0#,");
-        ln(bw, "                    #y#: #-10#,");
-        ln(bw, "                    #width#: #0#,");
-        ln(bw, "                    #height#: #0#");
-        ln(bw, "                },");
-        ln(bw, "                #colour#:#0xFF_FF_FF_FF#");
-        ln(bw, "            }");
-        ln(bw, "        }");
-        ln(bw, "    ],");
-        ln(bw, "    #functions#:[");
-        ln(bw, "    ],");
-        ln(bw, "    #factories#:[");
-        ln(bw, "    ],");
-        ln(bw, "    #actions#:[");
-        ln(bw, "    ],");
-        ln(bw, "    #variables#:{");
-        ln(bw, "    }");
-        ln(bw, "}");
     }
 }

@@ -1,5 +1,11 @@
 package alexiil.mc.mod.load.json;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import com.google.gson.JsonObject;
+
 import net.minecraft.util.ResourceLocation;
 
 import alexiil.mc.mod.load.baked.BakedAction;
@@ -14,28 +20,27 @@ import buildcraft.lib.expression.InternalCompiler;
 import buildcraft.lib.expression.api.InvalidExpressionException;
 
 public class JsonConfig extends JsonConfigurable<JsonConfig, BakedConfig> {
+    public static final int CURRENT_SCHEMA_VERSION = 1;
+
     public final JsonRenderingPart[] renders;
     public final String[][] functions;
     public final JsonFactory[] factories;
     public final JsonAction[] actions;
     public final JsonVariable[] constants;
     public final JsonVariable[] variables;
+    /** Named style objects that can be referenced from render parts and images. */
+    public final Map<String, JsonObject> styles;
 
     public JsonConfig(
         JsonRenderingPart[] renders, String[][] functions, JsonFactory[] factories, JsonAction[] actions,
         JsonVariable[] constants, JsonVariable[] variables
     ) {
-        this.renders = renders;
-        this.functions = functions;
-        this.factories = factories;
-        this.actions = actions;
-        this.constants = constants;
-        this.variables = variables;
+        this(null, renders, functions, factories, actions, constants, variables, Collections.<String, JsonObject>emptyMap());
     }
 
     public JsonConfig(
         JsonConfig parent, JsonRenderingPart[] renders, String[][] functions, JsonFactory[] factories,
-        JsonAction[] actions, JsonVariable[] constants, JsonVariable[] variables
+        JsonAction[] actions, JsonVariable[] constants, JsonVariable[] variables, Map<String, JsonObject> styles
     ) {
         this.renders = consolidateArray(parent == null ? null : parent.renders, renders);
         this.functions = consolidateArray(parent == null ? null : parent.functions, functions);
@@ -43,6 +48,15 @@ public class JsonConfig extends JsonConfigurable<JsonConfig, BakedConfig> {
         this.actions = consolidateArray(parent == null ? null : parent.actions, actions);
         this.constants = consolidateArray(parent == null ? null : parent.constants, constants);
         this.variables = consolidateArray(parent == null ? null : parent.variables, variables);
+
+        Map<String, JsonObject> mergedStyles = new LinkedHashMap<>();
+        if (parent != null) {
+            mergedStyles.putAll(parent.styles);
+        }
+        if (styles != null) {
+            mergedStyles.putAll(styles);
+        }
+        this.styles = Collections.unmodifiableMap(mergedStyles);
     }
 
     @Override

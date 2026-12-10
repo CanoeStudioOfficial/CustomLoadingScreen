@@ -1,0 +1,6 @@
+{
+  "image": "config:cake_bottom_right",
+  "instructions": [
+    "config:item_rotate_anti_clockwise"
+  ]
+}

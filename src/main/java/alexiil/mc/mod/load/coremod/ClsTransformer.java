@@ -16,6 +16,8 @@ import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.FieldNode;
 import org.objectweb.asm.tree.InsnList;
 import org.objectweb.asm.tree.InsnNode;
+import org.objectweb.asm.tree.JumpInsnNode;
+import org.objectweb.asm.tree.LabelNode;
 import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.LineNumberNode;
 import org.objectweb.asm.tree.MethodInsnNode;
@@ -142,8 +144,19 @@ public class ClsTransformer implements IClassTransformer, Opcodes {
 
         String desc_resource_location = Type.getDescriptor(ResourceLocation.class);
 
+        MethodNode originalRun = null;
+
         for (MethodNode m : classNode.methods) {
             if (m.name.equals("run")) {
+
+                originalRun = new MethodNode(
+                    m.access,
+                    "runOriginal",
+                    m.desc,
+                    m.signature,
+                    m.exceptions == null ? null : m.exceptions.toArray(new String[0])
+                );
+                m.accept(originalRun);
 
                 ListIterator<AbstractInsnNode> iter = m.instructions.iterator();
                 boolean found = false;
@@ -192,7 +205,27 @@ public class ClsTransformer implements IClassTransformer, Opcodes {
 
                 m.instructions.add(new InsnNode(RETURN));
                 m.tryCatchBlocks.clear();
+                m.name = "runCustom";
             }
+        }
+
+        if (originalRun != null) {
+            classNode.methods.add(originalRun);
+
+            MethodNode dispatch = new MethodNode(ACC_PUBLIC, "run", "()V", null, null);
+            LabelNode custom = new LabelNode();
+            dispatch.instructions.add(
+                new MethodInsnNode(INVOKESTATIC, OWNER_MAIN_SPLASH_RENDERER, "useOriginalSplash", "()Z", false)
+            );
+            dispatch.instructions.add(new JumpInsnNode(IFEQ, custom));
+            dispatch.instructions.add(new VarInsnNode(ALOAD, 0));
+            dispatch.instructions.add(new MethodInsnNode(INVOKEVIRTUAL, classNode.name, "runOriginal", "()V", false));
+            dispatch.instructions.add(new InsnNode(RETURN));
+            dispatch.instructions.add(custom);
+            dispatch.instructions.add(new VarInsnNode(ALOAD, 0));
+            dispatch.instructions.add(new MethodInsnNode(INVOKEVIRTUAL, classNode.name, "runCustom", "()V", false));
+            dispatch.instructions.add(new InsnNode(RETURN));
+            classNode.methods.add(dispatch);
         }
 
         // Ensure our changes are obvious

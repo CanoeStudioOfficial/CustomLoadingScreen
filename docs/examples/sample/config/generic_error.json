@@ -1,0 +1,18 @@
+{
+	"parent": "config:default",
+	"renders": [
+		"config:text_generic_error"
+	],
+	"functions":[
+		
+	],
+	"factories":[
+		
+	],
+	"actions":[
+		
+	],
+	"variables":{
+		
+	}
+}

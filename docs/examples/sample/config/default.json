@@ -1,0 +1,28 @@
+{
+    "renders": [
+        {
+            "image": {
+                "parent": "builtin/panorama",
+                "image": "textures/gui/title/background/panorama_x.png"
+            }
+        },
+        "config:horizontal_stripe",
+        "config:loading_bar_bevel",
+        "config:loading_bar_bevel_percentage",
+        "config:text_status_white",
+        "config:text_sub_status_white",
+        "config:text_percentage_white"
+    ],
+    "functions":[
+        
+    ],
+    "factories":[
+        
+    ],
+    "actions":[
+        
+    ],
+    "variables":{
+        
+    }
+}

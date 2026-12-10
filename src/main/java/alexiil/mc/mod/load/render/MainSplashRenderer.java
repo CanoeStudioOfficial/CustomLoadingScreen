@@ -144,8 +144,18 @@ public class MainSplashRenderer {
         }
     }
 
+    /** @return true if Forge's own splash screen should run instead of ours. */
+    public static boolean useOriginalSplash() {
+        return CustomLoadingScreen.useVanillaSplash();
+    }
+
     public static void onReachConstruct() {
         if (!reachedConstruct) {
+            if (useOriginalSplash()) {
+                CLSLog.info("Keeping the vanilla Forge loading screen (no custom config is set).");
+                reachedConstruct = true;
+                return;
+            }
             mainThread = Thread.currentThread();
             monitorThread = new Thread("CLS Monitor") {
                 @Override
@@ -187,6 +197,7 @@ public class MainSplashRenderer {
 
     // This is called instead of SplashProgress$3.run
     public static void run() {
+        CLSLog.info("Using the custom loading screen renderer.");
         fontRenderer = get(SplashProgress.class, "fontRenderer", FontRenderer.class);
 
         boolean transitionOutDone = false;

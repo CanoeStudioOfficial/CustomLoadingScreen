@@ -108,22 +108,17 @@ public class ClsManager {
         Minecraft.getMinecraft().refreshResources();
 
         String used = CustomLoadingScreen.customConfigPath;
-        JsonConfig cfg = ConfigManager.getAsConfig(used);
-        JsonConfig error = ConfigManager.getAsConfig("sample/generic_error");
-        if (cfg == null) {
-            CLSLog.info("Error: couldn't find the config file '" + used + "', defaulting to sample/generic_error");
-            NODE_ERROR_MESSAGE.value = "Error: couldn't find the config file '" + used + "'";
-            cfg = error;
-            if (cfg == null) {
-                CLSLog.info(
-                    "Error: couldn't find the generic error file! 'sample/generic_error', not displaying anything custom!"
-                );
-                return false;
-            }
-        } else {
-            NODE_ERROR_MESSAGE.value
-                = "Unknown error! Check your logs + config file (this should never be shown normally)";
+        JsonConfig cfg;
+        try {
+            cfg = ConfigManager.getAsConfig(used);
+        } catch (RuntimeException e) {
+            CLSLog.warn("Couldn't load the loading screen config '" + used + "', using the fallback screen.", e);
+            NODE_ERROR_MESSAGE.value = "Error: couldn't load the config file '" + used + "'";
+            return false;
         }
+
+        NODE_ERROR_MESSAGE.value
+            = "Unknown error! Check your logs + config file (this should never be shown normally)";
 
         try {
             instance = new MinecraftDisplayerRenderer(cfg.bake(FUNC_CTX));

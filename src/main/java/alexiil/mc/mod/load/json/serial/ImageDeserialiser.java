@@ -33,12 +33,12 @@ public enum ImageDeserialiser implements IThrowingDeserialiser<JsonRender> {
     public JsonRender deserialize0(JsonElement json, Type typeOfT, JsonDeserializationContext context) throws InvalidExpressionException {
         if (json.isJsonObject()) {
             JsonObject obj = json.getAsJsonObject();
-            if (obj.has("parent")) {
+            if (obj.has("parent") || obj.has("type")) {
                 JsonRender render = deserialise0(context, obj);
                 render.setSource(obj);
                 return render;
             } else {
-                throw new JsonSyntaxException("Expected either a builtin parent, or a known existing parent!");
+                throw new JsonSyntaxException("Expected either a builtin parent/type, or a known existing parent!");
             }
         } else if (json.isJsonPrimitive()) {
             JsonPrimitive prim = json.getAsJsonPrimitive();
@@ -52,8 +52,41 @@ public enum ImageDeserialiser implements IThrowingDeserialiser<JsonRender> {
         }
     }
 
+    private static JsonElement getParent(JsonObject obj) {
+        if (obj.has("parent")) {
+            return obj.get("parent");
+        }
+        if (!obj.has("type")) {
+            return null;
+        }
+        JsonElement type = obj.get("type");
+        if (!type.isJsonPrimitive() || !type.getAsJsonPrimitive().isString()) {
+            throw new JsonSyntaxException("'type' must be a string");
+        }
+        return new JsonPrimitive(normaliseType(type.getAsString()));
+    }
+
+    private static String normaliseType(String type) {
+        if (type.indexOf(':') >= 0 || type.indexOf('/') >= 0) {
+            return type;
+        }
+        switch (type) {
+            case "mojang":
+            case "animated_mojang":
+                return "builtin/animated_mojang";
+            case "scramble":
+            case "scramble_image":
+                return "builtin/scramble_image";
+            default:
+                return "builtin/" + type;
+        }
+    }
+
     private static JsonRender deserialise0(JsonDeserializationContext context, JsonObject obj) {
-        JsonElement pe = obj.get("parent");
+        JsonElement pe = getParent(obj);
+        if (pe == null) {
+            throw new JsonSyntaxException("Expected either a builtin parent/type, or a known existing parent!");
+        }
         if (BUILTIN_TEXT.equals(pe)) {
             return new JsonRenderText(null, obj, context);
         } else if (BUILTIN_IMAGE.equals(pe)) {

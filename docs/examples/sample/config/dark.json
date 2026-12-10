@@ -1,0 +1,24 @@
+{
+  "renders": [
+    {
+        "image": {
+            "parent": "config:flat_background",
+            "colour": "0xFF_00_00_00"
+        }
+    },
+    "config:mojang_splash",
+    "config:loading_bar_boss",
+    "config:loading_bar_boss_percentage",
+    "config:text_status",
+    "config:text_sub_status",
+    "config:text_percentage"
+  ],
+  "functions": [
+  ],
+  "factories": [
+  ],
+  "actions": [
+  ],
+  "variables": {
+  }
+}

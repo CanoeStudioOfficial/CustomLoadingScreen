@@ -1,5 +1,14 @@
 # CustomLoadingScreen
 
+## JSON configuration
+Custom loading screens are defined with JSON files. See the documentation and examples:
+
+- [Chinese documentation](docs/JSON_CONFIG.md)
+- [English documentation](docs/JSON_CONFIG_EN.md)
+- [Example configs](docs/examples)
+
+Leave `general.screen_config` empty in `config/customloadingscreen.cfg` to keep the vanilla/Forge loading screen.
+
 ## Building from scratch
 Clone this repository into an empty folder
 
