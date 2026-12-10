@@ -192,7 +192,6 @@ public class MainSplashRenderer {
 
     // This is called by SplashProgress.finish
     public static void finish() {
-        ClsManager.onLoadingFinished();
         waitForSplashAnimationIfNeeded();
         waitForAnimationIfNeeded();
         SingleProgressBarTracker.markLoadingComplete();
@@ -232,12 +231,7 @@ public class MainSplashRenderer {
     }
 
     private static void waitForAnimationIfNeeded() {
-        if (!BakedMojangRender.shouldHoldIntro()) {
-            return;
-        }
-        // A sequence always finishes its animated intro screen before entering the game, because the screens after it
-        // are only meant to be shown while the loading screen is still active.
-        if (!AnimatedMojangConfig.waitForAnimation && !ClsManager.isSequenceHoldingIntro()) {
+        if (!AnimatedMojangConfig.waitForAnimation || !BakedMojangRender.shouldHoldIntro()) {
             return;
         }
         CLSLog.info("Waiting for the animated logo intro to finish before leaving the loading screen.");

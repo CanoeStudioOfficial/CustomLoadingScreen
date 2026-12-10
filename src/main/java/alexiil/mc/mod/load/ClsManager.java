@@ -18,12 +18,8 @@ import net.minecraft.util.math.MathHelper;
 import net.minecraftforge.fml.common.ProgressManager;
 import net.minecraftforge.fml.common.ProgressManager.ProgressBar;
 
-import alexiil.mc.mod.load.baked.BakedConfig;
-import alexiil.mc.mod.load.baked.BakedRenderingPart;
-import alexiil.mc.mod.load.baked.render.BakedMojangRender;
 import alexiil.mc.mod.load.json.ConfigManager;
 import alexiil.mc.mod.load.json.JsonConfig;
-import alexiil.mc.mod.load.json.JsonSequenceStep;
 import alexiil.mc.mod.load.progress.SingleProgressBarTracker;
 import alexiil.mc.mod.load.progress.SingleProgressBarTracker.LockUnlocker;
 import alexiil.mc.mod.load.render.MainSplashRenderer;
@@ -59,17 +55,6 @@ public class ClsManager {
 
     private static MinecraftDisplayerRenderer instance;
     private static IResourceManager resManager;
-
-    /** Non-null while a multi-screen loading sequence is active. */
-    private static BakedConfig[] sequenceScreens;
-    private static JsonSequenceStep[] sequenceSteps;
-    /** Index of the sequence screen that is currently displayed. Written by the splash thread. */
-    private static volatile int sequenceIndex;
-    private static long sequenceStepStartMillis;
-    /** Set as soon as mod loading is complete so the sequence stops switching to later screens. */
-    private static volatile boolean sequenceStopped;
-    /** Safety net for animated steps that never report completion (for example because rendering failed). */
-    private static final long INTRO_STEP_TIMEOUT_MILLIS = 60_000L;
 
     static {
         FUNC_CTX.putConstantBoolean("dark_mode", CustomLoadingScreen.darkMode);
@@ -135,10 +120,6 @@ public class ClsManager {
         NODE_ERROR_MESSAGE.value
             = "Unknown error! Check your logs + config file (this should never be shown normally)";
 
-        if (cfg.sequence != null && cfg.sequence.length > 0) {
-            return loadSequence(used, cfg.sequence);
-        }
-
         try {
             instance = new MinecraftDisplayerRenderer(cfg.bake(FUNC_CTX));
             return true;
@@ -149,99 +130,6 @@ public class ClsManager {
             warn("", "", seen, e);
             return false;
         }
-    }
-
-    /** Loads every screen of a sequence up-front so that switching screens later cannot fail while the splash thread is
-     * rendering. */
-    private static boolean loadSequence(String used, JsonSequenceStep[] steps) {
-        List<JsonSequenceStep> validSteps = new ArrayList<>();
-        List<BakedConfig> screens = new ArrayList<>();
-        Map<Throwable, Integer> seen = new HashMap<>();
-
-        for (int i = 0; i < steps.length; i++) {
-            JsonSequenceStep step = steps[i];
-            if (step == null || step.config == null || step.config.trim().isEmpty()) {
-                CLSLog.warn("Ignoring sequence step " + (i + 1) + " in '" + used + "': it has no 'config'.");
-                continue;
-            }
-            String location = step.config.trim();
-            if (step.until != null && !step.until.trim().isEmpty()
-                && !"intro".equalsIgnoreCase(step.until.trim())) {
-                CLSLog.warn(
-                    "Unknown 'until' value '" + step.until + "' in sequence step " + (i + 1) + " of '" + used
-                        + "'; only 'intro' is supported."
-                );
-            }
-            try {
-                JsonConfig screen = ConfigManager.getAsConfig(location);
-                if (screen.sequence != null && screen.sequence.length > 0) {
-                    CLSLog.warn(
-                        "Ignoring sequence step " + (i + 1) + " in '" + used
-                            + "': nested sequences are not supported."
-                    );
-                    continue;
-                }
-                FunctionContext stepContext = new FunctionContext("CLS sequence step " + (validSteps.size() + 1), FUNC_CTX);
-                screens.add(screen.bake(stepContext));
-                validSteps.add(step);
-            } catch (InvalidExpressionException e) {
-                CLSLog.warn(
-                    "Failed to load sequence step " + (i + 1) + " ('" + location + "') of '" + used + "'.", e
-                );
-                warn("", "", seen, e);
-            } catch (RuntimeException e) {
-                CLSLog.warn("Failed to load sequence step " + (i + 1) + " ('" + location + "') of '" + used + "'.", e);
-            }
-        }
-
-        if (validSteps.isEmpty()) {
-            NODE_ERROR_MESSAGE.value = "Error: the sequence in '" + used + "' has no usable screens";
-            CLSLog.warn("The sequence in '" + used + "' has no usable screens, using the fallback screen.");
-            return false;
-        }
-
-        sequenceSteps = validSteps.toArray(new JsonSequenceStep[0]);
-        sequenceScreens = screens.toArray(new BakedConfig[0]);
-        sequenceIndex = 0;
-        sequenceStopped = false;
-        sequenceStepStartMillis = System.currentTimeMillis();
-        updateIntroState(sequenceScreens[0]);
-        instance = new MinecraftDisplayerRenderer(sequenceScreens[0], false);
-        CLSLog.info("Loaded loading screen sequence '" + used + "' with " + sequenceScreens.length + " screen(s).");
-        return true;
-    }
-
-    /** @return true when the given baked screen contains an animated logo intro. */
-    private static boolean containsIntro(BakedConfig config) {
-        if (config == null) {
-            return false;
-        }
-        for (BakedRenderingPart part : config.renderingParts) {
-            if (part != null && part.render instanceof BakedMojangRender) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static void updateIntroState(BakedConfig screen) {
-        if (containsIntro(screen)) {
-            BakedMojangRender.markIntroActive();
-        } else {
-            BakedMojangRender.markIntroInactive();
-        }
-    }
-
-    /** @return true when the currently displayed sequence screen contains an animated intro. */
-    public static boolean isSequenceHoldingIntro() {
-        BakedConfig[] screens = sequenceScreens;
-        int index = sequenceIndex;
-        return screens != null && index >= 0 && index < screens.length && containsIntro(screens[index]);
-    }
-
-    /** Called from the main thread when mod loading is complete: the sequence must not advance any further. */
-    public static void onLoadingFinished() {
-        sequenceStopped = true;
     }
 
     private static void warn(String indent, String prefix, Map<Throwable, Integer> seen, Throwable e) {
@@ -290,74 +178,8 @@ public class ClsManager {
         }
         RESOLUTION.update();
         NODE_TIME.value = MainSplashRenderer.getTotalTime() / 1000.0;
-        if (sequenceScreens != null && !sequenceStopped) {
-            advanceSequenceIfNeeded();
-        }
         if (instance != null) {
             instance.render();
-        }
-    }
-
-    private static void advanceSequenceIfNeeded() {
-        BakedConfig[] screens = sequenceScreens;
-        int index = sequenceIndex;
-        if (screens == null || index < 0 || index >= screens.length - 1) {
-            return;
-        }
-
-        JsonSequenceStep step = sequenceSteps[index];
-        long elapsed = System.currentTimeMillis() - sequenceStepStartMillis;
-        boolean advance;
-
-        if (step.seconds > 0) {
-            advance = elapsed >= (long) (step.seconds * 1000.0);
-        } else if (isIntroStep(step, screens[index])) {
-            advance = !BakedMojangRender.shouldHoldIntro();
-            if (!advance && elapsed >= INTRO_STEP_TIMEOUT_MILLIS) {
-                CLSLog.warn(
-                    "Sequence screen " + (index + 1) + " has been waiting for its animated intro for too long;"
-                        + " switching to the next screen."
-                );
-                advance = true;
-            }
-        } else {
-            // No duration and no intro: this screen is held like a normal loading screen.
-            return;
-        }
-
-        if (advance) {
-            switchSequenceScreen(index + 1);
-        }
-    }
-
-    private static boolean isIntroStep(JsonSequenceStep step, BakedConfig screen) {
-        if (step.until != null && !step.until.trim().isEmpty()) {
-            return "intro".equalsIgnoreCase(step.until.trim());
-        }
-        return containsIntro(screen);
-    }
-
-    private static void switchSequenceScreen(int next) {
-        BakedConfig[] screens = sequenceScreens;
-        CLSLog.info("Switching the loading screen to sequence screen " + (next + 1) + "/" + screens.length + ".");
-        MinecraftDisplayerRenderer previous = instance;
-        instance = null;
-        if (previous != null) {
-            try {
-                previous.close();
-            } catch (Throwable t) {
-                CLSLog.warn("Failed to close the previous sequence screen.", t);
-            }
-        }
-        try {
-            MinecraftDisplayerRenderer nextRenderer = new MinecraftDisplayerRenderer(screens[next], false);
-            updateIntroState(screens[next]);
-            instance = nextRenderer;
-            sequenceIndex = next;
-            sequenceStepStartMillis = System.currentTimeMillis();
-        } catch (Throwable t) {
-            CLSLog.warn("Failed to create sequence screen " + (next + 1) + "; keeping the previous frame.", t);
-            sequenceStopped = true;
         }
     }
 

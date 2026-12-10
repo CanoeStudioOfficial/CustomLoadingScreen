@@ -4,8 +4,7 @@
 
 > 重要前提（与当前版本一致）：
 > - 默认 `general.screen_config` 为空，`general.use_custom=true`，此时 CLS 不接管加载界面，直接使用 Forge 原版加载画面。
-> - jar 内不再附带任何配置模板；首次启动只会在 `config/customloadingscreen/` 写入一个**未启用**的序列示例 `example.json`（见第 13 节）。
-> - 所有示例只存在于 [docs/examples](examples)，需要手动复制到 `config/customloadingscreen/` 才能使用。
+> - jar 内不再附带任何配置模板；所有示例只存在于 [docs/examples](examples)，需要手动复制到 `config/customloadingscreen/` 才能使用。
 > - JSON 文本在启动时读取并缓存，修改文件后必须重启游戏。
 
 ## 目录
@@ -22,7 +21,6 @@
 10. [示例目录完整清单（52 个文件）](#10-示例目录完整清单52-个文件)
 11. [迁移与排错](#11-迁移与排错)
 12. [animated_mojang 动画配置](#12-animated_mojang-动画配置)
-13. [连续加载界面（sequence）](#13-连续加载界面sequence)
 
 ## 1. 运行机制与默认行为
 
@@ -61,7 +59,6 @@ CLS 的运行时选项位于 `config/customloadingscreen.cfg`（Forge 配置格�
    - 按数组顺序绘制 `renders`；
    - 依次 tick `factories` 与 `actions`；
    - 最后处理纹理缓存。
-5. 若顶层 JSON 含非空 `sequence`，`ClsManager.load()` 会一次性读取并烘焙其中每个屏幕，随后由 splash 线程在动画结束或固定时长后逐个切换；详见第 13 节。
 
 ### 1.3 JSON 缓存与生效时机
 
@@ -89,7 +86,7 @@ CLS 的运行时选项位于 `config/customloadingscreen.cfg`（Forge 配置格�
 - `config/customloadingscreen/` 目录；
 - `config/customloadingscreen_tips.txt`（由提示系统创建的空文件）。
 
-启动时还会写入一个未启用的序列示例 `example.json`（仅在文件不存在时）；不会再自动加载 `sample/generic_error` 作为错误兜底模板。
+启动时不会再自动加载 `sample/generic_error` 作为错误兜底模板。
 
 ### 1.5 本地 config 目录与资源包的优先级
 
@@ -201,8 +198,7 @@ CLS 的运行时选项位于 `config/customloadingscreen.cfg`（Forge 配置格�
     "variables": {},
     "constants": {},
     "actions": [],
-    "factories": [],
-    "sequence": []
+    "factories": []
 }
 ```
 
@@ -218,7 +214,6 @@ CLS 的运行时选项位于 `config/customloadingscreen.cfg`（Forge 配置格�
 | `constants` | 对象 | `{}` | 与 `variables` 相同的数组拼接规则；常量在函数和变量之前烘焙。 | 同上。 |
 | `actions` | 数组 | `[]` | 父数组在前，子数组在后。 | **当前版本不支持非空数组**：没有注册 `JsonAction` 的反序列化器，抽象类无法实例化，配置加载失败。空数组可以保留。 |
 | `factories` | 数组 | `[]` | 父数组在前，子数组在后。 | 元素必须是对象或字符串；对象必须含 `parent`。 |
-| `sequence` | 数组 | 无 | 非空时该文件只作为“序列根”，按顺序显示其中各个屏幕，自身的 `renders` 不会被渲染。元素字段见第 13 节。 | 缺少 `config` 的步骤被跳过；嵌套序列被拒绝；全部步骤无效时回退到 CLS 简单回退画面。 |
 
 补充说明：
 
@@ -1405,7 +1400,7 @@ general {
 | `play_sound` | 布尔 | `true` | 动画开始时播放 `customloadingscreen:startup` 音效。声音注册表尚未就绪时会自动重试。 |
 | `only_play_once` | 布尔 | `true` | 为 true 时，同一游戏会话中动画只完整播放一次；之后再次进入加载界面只显示背景、进度条和 STUDIOS。为 false 时不会在当前界面内循环（时间线结束后停在最后一帧），但每个新的加载界面都会重新播放。 |
 | `hold_seconds` | 浮点 | `1.5` | 动画结束后 STUDIOS 标志保持的时间，限制在 0 到 5 秒。 |
-| `wait_for_animation` | 布尔 | `false` | 加载完成后继续停留在加载界面，直到本次动画完整播放一遍再进入游戏；仅对 animated_mojang 生效，最多等待 20 秒。序列中的动画步骤不受此开关影响（见第 13.3 节）。 |
+| `wait_for_animation` | 布尔 | `false` | 加载完成后继续停留在加载界面，直到本次动画完整播放一遍再进入游戏；仅对 animated_mojang 生效，最多等待 20 秒。 |
 
 时间线（秒）：
 
@@ -1467,57 +1462,3 @@ general {
 - STUDIOS 标志绘制在标志下方，高度为标志高度的 30%。
 
 以上行为均由 `BakedMojangRender` 实现，不存在 JSON 级别的逐帧字段。
-
-## 13. 连续加载界面（sequence）
-
-`sequence` 用于复刻部分游戏/整合包的启动效果：先完整播放 Canoe（或 Mojang）开场动画，动画结束后自动切换到普通的自定义加载界面，加载完成后再进入游戏。
-
-### 13.1 基本写法
-
-序列根配置仍然通过 `general.screen_config` 指定，例如 `screen_config=config:sequence`：
-
-```json
-{
-    "sequence": [
-        { "config": "config:animated", "until": "intro" },
-        { "config": "config:main_screen" }
-    ]
-}
-```
-
-- 序列根只读取 `sequence`，它自己的 `renders` 不会被渲染。
-- 每个元素是一个屏幕步骤，`config` 使用与 `screen_config` 相同的命名规则（`config:xxx`、`modid:...`）。
-- 最后一个屏幕会一直显示到加载结束，除非它自己因动画完成而被切换（见 13.3）。
-
-### 13.2 步骤字段
-
-| 字段 | 类型 | 默认值 | 含义 |
-| --- | --- | --- | --- |
-| `config` | 字符串 | 无 | 必填。该步骤要显示的配置名。 |
-| `until` | 字符串 | 空 | `intro` 表示当前屏幕的 animated_mojang 动画完整播放一遍后切到下一步。其他值会记录警告并按未设置处理。 |
-| `seconds` | 数字 | `-1` | 大于 0 时按固定秒数切换，优先于 `until`。 |
-
-切换规则：
-
-- `seconds > 0`：从该屏幕首次显示开始计时，达到秒数后切换。
-- `until: intro`（或省略 `until` 且该屏幕包含 animated_mojang）：动画播放完毕后切换。
-- 非最后一步既没有 `seconds` 也没有 `until`、且屏幕不含动画：视为“保持到加载结束”，后面的步骤不会执行；启动日志会提示。
-- 动画步如果 60 秒仍未结束（例如渲染出错），会记录警告并强制切到下一步，避免卡死。
-
-### 13.3 与加载完成的关系
-
-- 最后一步在加载完成时立即结束（与单屏配置一致）。
-- 如果加载在**动画步骤**结束前就完成：序列不会继续切到后面的屏幕，而是等当前动画完整播完，然后直接进入游戏。这样保证“先播完 Canoe，再进游戏”，不会闪现后续界面。
-- 因此序列中的动画步骤不依赖 `animated_mojang.wait_for_animation`：只要当前显示的是动画步骤，加载完成就会等待它（最多 20 秒，与 `wait_for_animation` 相同）。
-
-### 13.4 实现细节与限制
-
-- 所有步骤在 `ClsManager.load()` 阶段一次性解析并烘焙；切换时只创建新的 `MinecraftDisplayerRenderer`，不会重新读取 JSON。
-- 每个步骤使用独立的子表达式上下文，`constants`/`functions` 不会互相污染，但都能读取全局变量（`time`、`percentage`、`status` 等）。
-- 不支持嵌套 `sequence`；步骤里的 `sequence` 会被忽略并记录警告。
-- 步骤缺失或烘焙失败会被跳过；如果没有任何可用步骤，回退到 CLS 简单回退画面。
-- 修改序列或步骤 JSON 后必须重启游戏。
-
-### 13.5 首次启动的示例
-
-首次启动时如果 `config/customloadingscreen/example.json` 不存在，CLS 会写入一个带 `_comment` 的序列模板。它**不会**被自动启用，也不会覆盖已有文件；需要自行创建 `config:animated` 和 `config:main_screen` 两个配置，再把 `screen_config` 设为 `config:example`。

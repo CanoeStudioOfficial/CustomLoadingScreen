@@ -1,9 +1,6 @@
 package alexiil.mc.mod.load;
 
 import java.io.File;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.Random;
 
 import net.minecraftforge.common.MinecraftForge;
@@ -167,34 +164,6 @@ public class CustomLoadingScreen {
 
         if (!clsRoot.exists()) {
             clsRoot.mkdir();
-        }
-
-        writeExampleSequence(clsRoot);
-    }
-
-    /** Writes a commented sequence example on first launch. It is never selected automatically. */
-    private static void writeExampleSequence(File clsRoot) {
-        File example = new File(clsRoot, "example.json");
-        if (example.isFile()) {
-            return;
-        }
-        String json = "{\n" //
-            + "    \"_comment\": [\n" //
-            + "        \"Example loading screen sequence. This file is NOT enabled automatically.\",\n" //
-            + "        \"Create the config files it references in this directory (see docs/examples), then set\",\n" //
-            + "        \"general.screen_config=config:example in config/customloadingscreen.cfg to use it.\",\n" //
-            + "        \"See docs/JSON_CONFIG.md for the sequence documentation.\"\n" //
-            + "    ],\n" //
-            + "    \"sequence\": [\n" //
-            + "        { \"config\": \"config:animated\", \"until\": \"intro\" },\n" //
-            + "        { \"config\": \"config:main_screen\" }\n" //
-            + "    ]\n" //
-            + "}\n";
-        try {
-            Files.write(example.toPath(), json.getBytes(StandardCharsets.UTF_8));
-            CLSLog.info("Created an example loading screen sequence at " + example);
-        } catch (IOException e) {
-            CLSLog.warn("Failed to create the example loading screen sequence at " + example, e);
         }
     }
 

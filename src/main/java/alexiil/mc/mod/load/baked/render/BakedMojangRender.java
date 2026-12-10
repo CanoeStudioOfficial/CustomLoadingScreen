@@ -83,18 +83,6 @@ public class BakedMojangRender extends BakedRender {
         return introActive && !introCompleted;
     }
 
-    /** Marks the screen that is currently displayed as containing an animated intro. Used by loading screen sequences
-     * so that only the active step decides whether loading has to wait. */
-    public static void markIntroActive() {
-        introActive = true;
-        introCompleted = false;
-    }
-
-    /** Marks the screen that is currently displayed as not containing an animated intro. */
-    public static void markIntroInactive() {
-        introActive = false;
-    }
-
     private final INodeDouble time;
     private final INodeDouble percentage;
     private final INodeDouble screenWidth;
