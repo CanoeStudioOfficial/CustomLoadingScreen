@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Mojang 风格文字动画帧生成器。
 
-默认（--style mojang）模仿 Mojang 加载动画：字母柔和浮现、轻微果冻式摆动，
-成形后仍保持细微浮动和扫光，不会定格。
---style decode 保留旧版“外星字形乱码 → 文字”的溶解效果。
+多种风格可切换：
+- mojang：字母柔和浮现，成形后持续轻微摆动和扫光。
+- decode：银河字形乱码闪烁 + 倒滚，再溶解重组成目标文字。
+- flip：每个字母从倒转 180° 转正归位。
+- spin：每个字母做反向 3D 翻滚后转正。
+- slide：字母从左右两侧滑入归位。
+成形后都会保留轻微漂移，不会定格。
 
 依赖：Pillow、numpy（见 requirements.txt）。
 """
@@ -210,6 +214,9 @@ def dissolve(
     alien_array = np.array(alien_layer)
     latin_array = np.array(latin_layer)
     threshold = np.clip((blend - noise) * sharpness, 0.0, 1.0)
+    if blend >= 0.999:
+        # A fully finished frame must contain the letter only, without faint alien leftovers.
+        threshold = np.ones_like(threshold)
     alien_array[..., 3] = (alien_array[..., 3] * (1.0 - threshold)).astype(np.uint8)
     latin_array[..., 3] = (latin_array[..., 3] * threshold).astype(np.uint8)
 
@@ -230,9 +237,27 @@ def main() -> None:
     parser.add_argument("--text", default="CANOE", help="最终要显示的文字")
     parser.add_argument(
         "--style",
-        choices=("mojang", "decode"),
+        choices=(
+            "mojang",
+            "decode",
+            "flip",
+            "spin",
+            "slide",
+            "galaxy_flip",
+            "galaxy_spin",
+            "galaxy_turn",
+            "galaxy_combo",
+            "galaxy_glitch",
+            "galaxy_fragments",
+            "galaxy_scan",
+        ),
         default="mojang",
-        help="mojang：字母浮现并持续轻微摆动；decode：旧的乱码溶解效果",
+        help=(
+            "mojang：字母浮现；decode：银河字乱码+倒滚；flip/spin/slide：纯字母翻转/翻滚/滑入；"
+            "galaxy_flip/galaxy_spin/galaxy_turn：固定银河字形做平面反转/反向翻滚/垂直翻转后重组；"
+            "galaxy_combo：平面反转→反向翻滚→垂直翻转→重组；"
+            "galaxy_glitch/galaxy_fragments/galaxy_scan：故障撕裂/碎片聚合/光栅扫描后重组"
+        ),
     )
     parser.add_argument("--output", default="frames", help="帧输出目录")
     parser.add_argument("--frames", type=int, default=79, help="帧数")
@@ -309,7 +334,7 @@ def main() -> None:
     slot_sizes: list[tuple[int, int]] = []
     noise_masks: list[np.ndarray] = []
 
-    if args.style == "decode":
+    if args.style == "decode" or args.style.startswith("galaxy_"):
         alien_images = load_alien_glyphs(alien_dir)
         for index in range(len(args.text)):
             order = list(range(len(alien_images)))
@@ -328,6 +353,40 @@ def main() -> None:
             noise_masks.append(
                 make_block_noise(slot_width, slot_height, args.block, args.seed + index * 131)
             )
+
+    alien_slots: list[Image.Image] = []
+    fragment_tiles: list[list[tuple]] = []
+    if args.style in ("galaxy_glitch", "galaxy_fragments", "galaxy_scan") and alien_sets:
+        for index in range(len(args.text)):
+            width, height = slot_sizes[index]
+            slot_image = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+            compose_centered(slot_image, alien_sets[index][alien_orders[index][0]])
+            alien_slots.append(slot_image)
+        if args.style == "galaxy_fragments":
+            tile_size = 64
+            rng = random.Random(args.seed + 991)
+            for index in range(len(args.text)):
+                width, height = slot_sizes[index]
+                base = alien_slots[index]
+                tiles = []
+                for top in range(0, height, tile_size):
+                    for left in range(0, width, tile_size):
+                        piece = base.crop(
+                            (left, top, min(width, left + tile_size), min(height, top + tile_size))
+                        )
+                        if piece.getbbox() is None:
+                            continue
+                        tiles.append(
+                            (
+                                piece,
+                                left,
+                                top,
+                                rng.uniform(-width * 0.9, width * 0.9),
+                                rng.uniform(-height * 0.9, height * 0.9),
+                                rng.uniform(-90.0, 90.0),
+                            )
+                        )
+                fragment_tiles.append(tiles)
 
     def blend_at(slot: int, time: float) -> float:
         start = min(0.94, args.decode_base_start + slot * args.decode_stagger)
@@ -387,7 +446,216 @@ def main() -> None:
         array[..., :3] = np.clip(array[..., :3] * (1.0 + band[None, :, None]), 0.0, 255.0)
         return Image.fromarray(array.astype(np.uint8))
 
-    def render_decode_frame(frame_number: int) -> Image.Image:
+    def render_letter_motion_frame(frame_number: int, mode: str) -> Image.Image:
+        """Letter-only variants: no alien glyphs, each letter settles from a flip, spin or slide."""
+        time = frame_number / float(args.frames - 1)
+        canvas = Image.new("RGBA", (args.width, args.height), (0, 0, 0, 0))
+
+        for slot, sprite in enumerate(latin_sprites):
+            center_x, center_y = centers[slot]
+            progress = smoothstep(min(1.0, max(0.0, (time - slot * 0.05) / 0.45)))
+            layer = sprite
+            angle = 0.0
+            sway = 0.0
+            reveal = progress
+
+            if mode == "flip":
+                angle = 180.0 * (1.0 - progress)
+            elif mode == "spin":
+                yaw = -180.0 * (1.0 - progress)
+                scale_x = max(0.08, abs(math.cos(math.radians(yaw))))
+                layer = layer.resize(
+                    (max(1, int(layer.width * scale_x)), layer.height), Image.LANCZOS
+                )
+                layer = extrude(layer, 24.0 * math.sin(math.radians(yaw)), 0.0, 10, 0.7)
+            elif mode == "slide":
+                direction = -1.0 if slot % 2 == 0 else 1.0
+                sway = direction * (1.0 - progress) * args.width * 0.10
+                angle = direction * 10.0 * (1.0 - progress)
+
+            # Gentle idle drift so the finished word never freezes.
+            sway += 1.2 * math.sin(time * math.tau * 1.2 + slot * 0.7)
+            bob = 2.0 * math.sin(time * math.tau * 1.4 + slot * 1.3)
+
+            if abs(angle) > 0.05:
+                layer = layer.rotate(angle, resample=Image.BICUBIC, expand=True)
+
+            if reveal < 0.999:
+                array = np.array(layer)
+                array[..., 3] = (array[..., 3].astype(np.float32) * reveal).astype(np.uint8)
+                layer = Image.fromarray(array)
+
+            canvas.paste(
+                layer,
+                (
+                    int(center_x - layer.width / 2.0 + sway),
+                    int(center_y - layer.height / 2.0 + bob),
+                ),
+                layer,
+            )
+
+        return canvas
+
+    def render_galaxy_effect_frame(frame_number: int, effect: str) -> Image.Image:
+        """Fixed glyphs with a glitch-tear, fragment-assembly or raster-scan intro, then dissolved into the word."""
+        time = frame_number / float(args.frames - 1)
+        canvas = Image.new("RGBA", (args.width, args.height), (0, 0, 0, 0))
+
+        for slot in range(len(args.text)):
+            center_x, center_y = centers[slot]
+            latin = latin_sprites[slot]
+            width, height = slot_sizes[slot]
+            settle_end = min(0.94, 0.55 + slot * 0.03)
+            progress = smoothstep(min(1.0, time / max(1e-6, settle_end)))
+            rest = 1.0 - progress
+
+            if effect == "fragments":
+                layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+                for piece, left, top, dx, dy, spin in fragment_tiles[slot]:
+                    piece_image = piece
+                    angle = spin * rest
+                    if abs(angle) > 0.5:
+                        piece_image = piece.rotate(angle, resample=Image.BICUBIC, expand=True)
+                    layer.paste(
+                        piece_image,
+                        (
+                            int(left + dx * rest - (piece_image.width - piece.width) / 2),
+                            int(top + dy * rest - (piece_image.height - piece.height) / 2),
+                        ),
+                        piece_image,
+                    )
+            elif effect == "glitch":
+                array = np.array(alien_slots[slot])
+                rng = np.random.default_rng(int(args.seed * 97 + frame_number * 131 + slot * 7))
+                band_height = max(1, height // 22)
+                for band in range(0, height, band_height):
+                    end_row = min(height, band + band_height)
+                    shift = int(rng.normal(0.0, 80.0 * (0.15 + 0.85 * rest)))
+                    if shift:
+                        array[band:end_row] = np.roll(array[band:end_row], shift, axis=1)
+                if rest > 0.1:
+                    flicker = 0.78 + 0.22 * math.sin(frame_number * 1.9 + slot * 1.3)
+                    array[..., :3] = np.clip(
+                        array[..., :3].astype(np.float32) * flicker, 0.0, 255.0
+                    ).astype(np.uint8)
+                layer = Image.fromarray(array)
+            else:  # scan
+                array = np.array(alien_slots[slot])
+                rows = np.arange(height, dtype=np.float32)[:, None]
+                line = (-0.1 + 1.2 * progress) * height
+                mask = np.clip((line - rows) / (height * 0.06), 0.0, 1.0)
+                array[..., 3] = (array[..., 3].astype(np.float32) * mask).astype(np.uint8)
+                glow = (
+                    np.exp(-(((rows - line) / (height * 0.02)) ** 2)) * 150.0 * mask
+                )[..., None]
+                array[..., :3] = np.clip(
+                    array[..., :3].astype(np.float32) + glow, 0.0, 255.0
+                ).astype(np.uint8)
+                layer = Image.fromarray(array)
+
+            blend = 0.0
+            if time >= settle_end:
+                blend = smoothstep(min(1.0, (time - settle_end) / 0.28))
+                if blend > 0.0:
+                    layer = dissolve(
+                        alien_sets[slot][alien_orders[slot][0]],
+                        latin,
+                        noise_masks[slot],
+                        blend,
+                        args.dissolve_sharpness,
+                        slot_sizes[slot],
+                    )
+
+            sway = 0.0
+            bob = 0.0
+            if blend >= 0.999:
+                sway = 1.0 * math.sin(time * math.tau * 1.2 + slot * 0.7)
+                bob = 2.0 * math.sin(time * math.tau * 1.4 + slot * 1.3)
+
+            canvas.alpha_composite(
+                layer,
+                (
+                    int(center_x - layer.width / 2.0 + sway),
+                    int(center_y - layer.height / 2.0 + bob),
+                ),
+            )
+
+        return canvas
+
+    def render_combo_frame(frame_number: int) -> Image.Image:
+        """In-plane flip, then reverse 3D tumble, then vertical flip, then dissolve into the word."""
+        time = frame_number / float(args.frames - 1)
+        canvas = Image.new("RGBA", (args.width, args.height), (0, 0, 0, 0))
+
+        for slot in range(len(args.text)):
+            center_x, center_y = centers[slot]
+            alien = alien_sets[slot][alien_orders[slot][0]]
+            latin = latin_sprites[slot]
+            layer = alien
+            wobble = 0.0
+
+            if time < 0.30:
+                # Phase 1: in-plane 180 degree flip.
+                progress = smoothstep(min(1.0, time / 0.30))
+                angle = 180.0 * (1.0 - progress)
+                if abs(angle) > 0.05:
+                    layer = layer.rotate(angle, resample=Image.BICUBIC, expand=True)
+                wobble = 1.0 - progress
+            elif time < 0.58:
+                # Phase 2: reverse tumble around the vertical axis.
+                progress = smoothstep((time - 0.30) / 0.28)
+                yaw = -180.0 * (1.0 - progress)
+                scale_x = max(0.08, abs(math.cos(math.radians(yaw))))
+                layer = layer.resize(
+                    (max(1, int(layer.width * scale_x)), layer.height), Image.LANCZOS
+                )
+                layer = extrude(layer, 26.0 * math.sin(math.radians(yaw)), 0.0, 10, 0.72)
+                wobble = 1.0 - progress
+            elif time < 0.80:
+                # Phase 3: vertical flip.
+                progress = smoothstep((time - 0.58) / 0.22)
+                pitch = 180.0 * (1.0 - progress)
+                scale_y = max(0.08, abs(math.cos(math.radians(pitch))))
+                layer = layer.resize(
+                    (layer.width, max(1, int(layer.height * scale_y))), Image.LANCZOS
+                )
+                layer = extrude(layer, 0.0, 26.0 * math.sin(math.radians(pitch)), 10, 0.72)
+                wobble = 1.0 - progress
+
+            if wobble > 0.05:
+                layer = layer.filter(ImageFilter.GaussianBlur(wobble * 0.6))
+
+            # Phase 4: dissolve into the letter, staggered per slot.
+            blend = 0.0
+            if time >= 0.80:
+                blend = smoothstep(min(1.0, (time - (0.80 + slot * 0.022)) / 0.18))
+                if blend > 0.0:
+                    layer = dissolve(
+                        alien,
+                        latin,
+                        noise_masks[slot],
+                        blend,
+                        args.dissolve_sharpness,
+                        slot_sizes[slot],
+                    )
+
+            sway = 0.0
+            bob = 0.0
+            if blend >= 0.999:
+                sway = 1.0 * math.sin(time * math.tau * 1.2 + slot * 0.7)
+                bob = 2.0 * math.sin(time * math.tau * 1.4 + slot * 1.3)
+
+            canvas.alpha_composite(
+                layer,
+                (
+                    int(center_x - layer.width / 2.0 + sway),
+                    int(center_y - layer.height / 2.0 + bob),
+                ),
+            )
+
+        return canvas
+
+    def render_decode_frame(frame_number: int, mode: str = "scramble") -> Image.Image:
         time = frame_number / float(args.frames - 1)
         canvas = Image.new("RGBA", (args.width, args.height), (0, 0, 0, 0))
 
@@ -396,9 +664,13 @@ def main() -> None:
             blend = blend_at(slot, time)
             order = alien_orders[slot]
             glyph_count = len(order)
-            # Cycle through the alien glyphs (garbled flicker) until this slot starts dissolving.
-            scramble_time = min(time, min(0.94, args.decode_base_start + slot * args.decode_stagger))
-            pick = int(scramble_time * 24.0 + slot * 3) % max(1, glyph_count)
+            if mode == "scramble":
+                # Cycle through the alien glyphs (garbled flicker) until this slot starts dissolving.
+                scramble_time = min(time, min(0.94, args.decode_base_start + slot * args.decode_stagger))
+                pick = int(scramble_time * 24.0 + slot * 3) % max(1, glyph_count)
+            else:
+                # Fixed glyph per slot: no garbling, only the requested flip motion.
+                pick = 0
             alien_layer = alien_sets[slot][order[pick]]
             latin = latin_sprites[slot]
 
@@ -420,30 +692,56 @@ def main() -> None:
             sway = 0.0
             if blend < 0.95:
                 wobble = 1.0 - blend
-                # One full backwards tumble over the clip, plus a wobble that fades as the letters form.
-                yaw = -360.0 * time + wobble * 26.0 * math.sin(time * math.tau * 3.0 + slot * 1.7)
-                pitch = wobble * (16.0 + 10.0 * math.sin(time * math.tau * 2.2 + slot * 2.3))
-                scale_x = max(0.14, abs(math.cos(math.radians(yaw))))
-                scale_y = max(0.38, abs(math.cos(math.radians(pitch))))
-                layer = layer.resize(
-                    (
-                        max(1, int(layer.width * scale_x)),
-                        max(1, int(layer.height * scale_y)),
-                    ),
-                    Image.LANCZOS,
-                )
-                layer = extrude(
-                    layer,
-                    30.0 * math.sin(math.radians(yaw)),
-                    16.0 * math.sin(math.radians(pitch)),
-                    10,
-                    0.72,
-                )
-                layer = layer.filter(ImageFilter.GaussianBlur(wobble * 0.8))
-                angle = wobble * 4.0 * math.sin(frame_number * 0.23 + slot * 1.1)
-                if abs(angle) > 0.05:
-                    layer = layer.rotate(angle, resample=Image.BICUBIC, expand=True)
-                bob = 4.0 * math.sin(frame_number * 0.45 + slot) * wobble
+                if mode == "scramble":
+                    # One full backwards tumble over the clip, plus a wobble that fades as the letters form.
+                    yaw = -360.0 * time + wobble * 26.0 * math.sin(time * math.tau * 3.0 + slot * 1.7)
+                    pitch = wobble * (16.0 + 10.0 * math.sin(time * math.tau * 2.2 + slot * 2.3))
+                    scale_x = max(0.14, abs(math.cos(math.radians(yaw))))
+                    scale_y = max(0.38, abs(math.cos(math.radians(pitch))))
+                    layer = layer.resize(
+                        (
+                            max(1, int(layer.width * scale_x)),
+                            max(1, int(layer.height * scale_y)),
+                        ),
+                        Image.LANCZOS,
+                    )
+                    layer = extrude(
+                        layer,
+                        30.0 * math.sin(math.radians(yaw)),
+                        16.0 * math.sin(math.radians(pitch)),
+                        10,
+                        0.72,
+                    )
+                    layer = layer.filter(ImageFilter.GaussianBlur(wobble * 0.8))
+                    angle = wobble * 4.0 * math.sin(frame_number * 0.23 + slot * 1.1)
+                    if abs(angle) > 0.05:
+                        layer = layer.rotate(angle, resample=Image.BICUBIC, expand=True)
+                    bob = 4.0 * math.sin(frame_number * 0.45 + slot) * wobble
+                else:
+                    # Fixed glyph that flips/rolls upright once, then dissolves into the letter.
+                    decode_start = min(0.94, args.decode_base_start + slot * args.decode_stagger)
+                    progress = smoothstep(min(1.0, time / max(1e-6, decode_start)))
+                    rest = 1.0 - progress
+                    if mode == "flip":
+                        angle = 180.0 * rest
+                        if abs(angle) > 0.05:
+                            layer = layer.rotate(angle, resample=Image.BICUBIC, expand=True)
+                    elif mode == "spin":
+                        yaw = -180.0 * rest
+                        scale_x = max(0.08, abs(math.cos(math.radians(yaw))))
+                        layer = layer.resize(
+                            (max(1, int(layer.width * scale_x)), layer.height), Image.LANCZOS
+                        )
+                        layer = extrude(layer, 26.0 * math.sin(math.radians(yaw)), 0.0, 10, 0.72)
+                    elif mode == "turn":
+                        pitch = 180.0 * rest
+                        scale_y = max(0.08, abs(math.cos(math.radians(pitch))))
+                        layer = layer.resize(
+                            (layer.width, max(1, int(layer.height * scale_y))), Image.LANCZOS
+                        )
+                        layer = extrude(layer, 0.0, 26.0 * math.sin(math.radians(pitch)), 10, 0.72)
+                    if rest > 0.05:
+                        layer = layer.filter(ImageFilter.GaussianBlur(rest * 0.6))
             else:
                 # After the word has formed, keep a gentle drift so the last frames never freeze.
                 sway = 1.5 * math.sin(time * math.tau * 1.1 + slot * 0.7)
@@ -462,7 +760,21 @@ def main() -> None:
 
         return canvas
 
-    render_frame = render_mojang_frame if args.style == "mojang" else render_decode_frame
+    if args.style == "mojang":
+        render_frame = render_mojang_frame
+    elif args.style == "decode":
+        render_frame = render_decode_frame
+    elif args.style in ("galaxy_glitch", "galaxy_fragments", "galaxy_scan"):
+        effect_mode = args.style.split("_", 1)[1]
+        render_frame = lambda number, mode=effect_mode: render_galaxy_effect_frame(number, mode)
+    elif args.style == "galaxy_combo":
+        render_frame = render_combo_frame
+    elif args.style.startswith("galaxy_"):
+        galaxy_mode = args.style.split("_", 1)[1]
+        render_frame = lambda number, mode=galaxy_mode: render_decode_frame(number, mode)
+    else:
+        motion_mode = args.style
+        render_frame = lambda number, mode=motion_mode: render_letter_motion_frame(number, mode)
 
     output_dir.mkdir(parents=True, exist_ok=True)
     for old_frame in glob.glob(str(output_dir / "frame_*.png")):
