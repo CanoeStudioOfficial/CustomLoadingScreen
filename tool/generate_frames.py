@@ -250,13 +250,16 @@ def main() -> None:
             "galaxy_glitch",
             "galaxy_fragments",
             "galaxy_scan",
+            "galaxy_roll",
+            "galaxy_roll_fade",
         ),
         default="mojang",
         help=(
             "mojang：字母浮现；decode：银河字乱码+倒滚；flip/spin/slide：纯字母翻转/翻滚/滑入；"
             "galaxy_flip/galaxy_spin/galaxy_turn：固定银河字形做平面反转/反向翻滚/垂直翻转后重组；"
             "galaxy_combo：平面反转→反向翻滚→垂直翻转→重组；"
-            "galaxy_glitch/galaxy_fragments/galaxy_scan：故障撕裂/碎片聚合/光栅扫描后重组"
+            "galaxy_glitch/galaxy_fragments/galaxy_scan：故障撕裂/碎片聚合/光栅扫描后重组；"
+            "galaxy_roll：完整翻滚后噪点溶解重组；galaxy_roll_fade：完整翻滚后直接淡入字母（无噪点）"
         ),
     )
     parser.add_argument("--output", default="frames", help="帧输出目录")
@@ -492,6 +495,76 @@ def main() -> None:
                     int(center_y - layer.height / 2.0 + bob),
                 ),
                 layer,
+            )
+
+        return canvas
+
+    def render_roll_fade_frame(frame_number: int) -> Image.Image:
+        """Fixed glyph rolls once, then the letter fades in directly without the particle-like dissolve."""
+        time = frame_number / float(args.frames - 1)
+        canvas = Image.new("RGBA", (args.width, args.height), (0, 0, 0, 0))
+
+        for slot in range(len(args.text)):
+            center_x, center_y = centers[slot]
+            latin = latin_sprites[slot]
+            width, height = slot_sizes[slot]
+            settle_end = min(0.94, 0.55 + slot * 0.03)
+            progress = smoothstep(min(1.0, time / max(1e-6, settle_end)))
+            rest = 1.0 - progress
+
+            layer = alien_sets[slot][alien_orders[slot][0]]
+            yaw = -360.0 * rest
+            pitch = 14.0 * rest * math.sin(time * math.tau * 2.0 + slot)
+            scale_x = max(0.06, abs(math.cos(math.radians(yaw))))
+            scale_y = max(0.30, abs(math.cos(math.radians(pitch))))
+            layer = layer.resize(
+                (max(1, int(layer.width * scale_x)), max(1, int(layer.height * scale_y))),
+                Image.LANCZOS,
+            )
+            layer = extrude(
+                layer,
+                30.0 * math.sin(math.radians(yaw)),
+                12.0 * math.sin(math.radians(pitch)),
+                10,
+                0.72,
+            )
+            if rest > 0.05:
+                layer = layer.filter(ImageFilter.GaussianBlur(rest * 0.6))
+
+            blend = 0.0
+            if time >= settle_end:
+                blend = smoothstep(min(1.0, (time - settle_end) / 0.25))
+            if blend > 0.0:
+                slot_image = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+                compose_centered(slot_image, layer)
+                alien_array = np.array(slot_image)
+                alien_array[..., 3] = (
+                    alien_array[..., 3].astype(np.float32) * (1.0 - blend)
+                ).astype(np.uint8)
+
+                latin_image = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+                compose_centered(latin_image, latin)
+                latin_array = np.array(latin_image)
+                latin_array[..., 3] = (
+                    latin_array[..., 3].astype(np.float32) * blend
+                ).astype(np.uint8)
+
+                merged = Image.fromarray(alien_array)
+                merged.alpha_composite(Image.fromarray(latin_array))
+                layer = merged
+
+            sway = 0.0
+            bob = 0.0
+            if blend >= 0.999:
+                sway = 1.0 * math.sin(time * math.tau * 1.2 + slot * 0.7)
+                bob = 2.0 * math.sin(time * math.tau * 1.4 + slot * 1.3)
+
+            canvas.alpha_composite(
+                layer,
+                (
+                    int(center_x - layer.width / 2.0 + sway),
+                    int(center_y - layer.height / 2.0 + bob),
+                ),
             )
 
         return canvas
@@ -740,6 +813,26 @@ def main() -> None:
                             (layer.width, max(1, int(layer.height * scale_y))), Image.LANCZOS
                         )
                         layer = extrude(layer, 0.0, 26.0 * math.sin(math.radians(pitch)), 10, 0.72)
+                    elif mode == "roll":
+                        # A full backwards roll of the fixed glyph before it dissolves into the letter.
+                        yaw = -360.0 * rest
+                        pitch = 14.0 * rest * math.sin(time * math.tau * 2.0 + slot)
+                        scale_x = max(0.06, abs(math.cos(math.radians(yaw))))
+                        scale_y = max(0.30, abs(math.cos(math.radians(pitch))))
+                        layer = layer.resize(
+                            (
+                                max(1, int(layer.width * scale_x)),
+                                max(1, int(layer.height * scale_y)),
+                            ),
+                            Image.LANCZOS,
+                        )
+                        layer = extrude(
+                            layer,
+                            30.0 * math.sin(math.radians(yaw)),
+                            12.0 * math.sin(math.radians(pitch)),
+                            10,
+                            0.72,
+                        )
                     if rest > 0.05:
                         layer = layer.filter(ImageFilter.GaussianBlur(rest * 0.6))
             else:
@@ -764,6 +857,8 @@ def main() -> None:
         render_frame = render_mojang_frame
     elif args.style == "decode":
         render_frame = render_decode_frame
+    elif args.style == "galaxy_roll_fade":
+        render_frame = render_roll_fade_frame
     elif args.style in ("galaxy_glitch", "galaxy_fragments", "galaxy_scan"):
         effect_mode = args.style.split("_", 1)[1]
         render_frame = lambda number, mode=effect_mode: render_galaxy_effect_frame(number, mode)
