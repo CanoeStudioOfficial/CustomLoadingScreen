@@ -4,6 +4,7 @@
 
 > 重要前提（与当前版本一致）：
 > - 默认 `general.screen_config` 为空，`general.use_custom=true`，此时 CLS 不接管加载界面，直接使用 Forge 原版加载画面。
+> - 进入世界时的加载界面由 `general.world_loading_screen` 控制（默认开启，显示内置地形截图背景）。
 > - jar 内不再附带任何配置模板；所有示例只存在于 [docs/examples](examples)，需要手动复制到 `config/customloadingscreen/` 才能使用。
 > - JSON 文本在启动时读取并缓存，修改文件后必须重启游戏。
 
@@ -33,6 +34,7 @@ CLS 的运行时选项位于 `config/customloadingscreen.cfg`（Forge 配置格�
 | --- | --- | --- |
 | `general.use_custom` | `true` | 是否允许 CLS 接管加载界面。设为 `false` 时始终使用 Forge 原版加载界面。 |
 | `general.screen_config` | 空字符串 | 要加载的配置名。为空时使用 Forge 原版加载界面。 |
+| `general.world_loading_screen` | `true` | 进入世界（`Loading world`、`Downloading terrain`）时是否使用内置的地形截图背景加载界面。 |
 | `general.random_configs` | 空数组 | 当 `screen_config=builtin/random` 时，每次启动从中随机选择一个配置名。数组元素按原样使用，本地文件需要写成 `config:xxx`。 |
 | `general.smooth_init` | `true` | 在每个 mod 加载阶段短暂休眠，便于依赖完整加载阶段的配置工作。 |
 | `general.fps_limit` | `75` | 自定义加载界面的目标帧率，允许 `2` 到 `300`。 |
@@ -85,7 +87,7 @@ CLS 的运行时选项位于 `config/customloadingscreen.cfg`（Forge 配置格�
 | `use_custom=false` | 无论 `screen_config` 是什么，都使用 Forge 原版加载画面。 |
 | `screen_config=builtin/random` 且 `random_configs` 为空 | Forge 原版加载画面。 |
 | 配置 JSON 不存在、读取为空、JSON 语法错误或顶层结构错误 | 记录警告，`ClsManager.load()` 返回 false，显示 CLS 内置的简单进度回退画面（黑字、状态、Forge 进度条和内存信息）。 |
-| 表达式烘焙失败（如变量未定义、类型不匹配、缺少 `text`/`position`/`colour`） | 同样记录警告并显示简单回退画面。 |
+| 表达式烘焙失败（如变量未定义、类型不匹配，或缺少 `text`/`position`/`colour`） | 同样记录警告并显示简单回退画面。 |
 | 自定义画面在渲染过程中抛出异常 | 记录一次警告，停止后续自定义渲染并继续启动流程。 |
 | 配置存在但 `renders` 缺失 | 烘焙阶段抛出 `NullPointerException`，被启动流程捕获，显示简单回退画面。 |
 

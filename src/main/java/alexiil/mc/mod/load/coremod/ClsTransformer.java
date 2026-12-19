@@ -7,7 +7,9 @@ import java.util.ListIterator;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
@@ -36,6 +38,12 @@ public class ClsTransformer implements IClassTransformer, Opcodes {
 
     private static final String MC_FONT_RENDERER = "net.minecraft.client.gui.FontRenderer";
 
+    private static final String MINECRAFT_DEOBF = "net.minecraft.client.Minecraft";
+    private static final String MINECRAFT_OBF = "bib";
+    private static final String LOADING_RENDERER_DEOBF = "net/minecraft/client/LoadingScreenRenderer";
+    private static final String LOADING_RENDERER_OBF = "bie";
+    private static final String CUSTOM_WORLD_RENDERER = "alexiil/mc/mod/load/world/WorldLoadingRenderer";
+
     private static String fontRendererUnderlineName = "ClsWentWrong_Underline";
     private static String fontRendererStrikethroughName = "ClsWentWrong_Strikethrough";
 
@@ -61,10 +69,55 @@ public class ClsTransformer implements IClassTransformer, Opcodes {
         if (name.equals("alexiil.mc.mod.load.render.FontRendererSeparate")) {
             return transformFontRendererSeparate(basicClass);
         }
+        if (MINECRAFT_DEOBF.equals(transformedName) || MINECRAFT_DEOBF.equals(name) || MINECRAFT_OBF.equals(name)) {
+            return transformMinecraft(basicClass);
+        }
         if (transformedName.equals(MC_FONT_RENDERER)) {
             return transformFontRenderer(basicClass);
         }
         return basicClass;
+    }
+
+    /** Replaces the hard-coded {@code new LoadingScreenRenderer()} calls (constructor and resize path) so world
+     * loading always uses {@link alexiil.mc.mod.load.world.WorldLoadingRenderer}. */
+    private static byte[] transformMinecraft(byte[] before) {
+        ClassReader reader = new ClassReader(before);
+        ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+        ClassVisitor visitor = new ClassVisitor(Opcodes.ASM5, writer) {
+            @Override
+            public MethodVisitor visitMethod(int access, String methodName, String descriptor, String signature,
+                String[] exceptions) {
+                MethodVisitor parent = super.visitMethod(access, methodName, descriptor, signature, exceptions);
+                return new MethodVisitor(Opcodes.ASM5, parent) {
+                    @Override
+                    public void visitTypeInsn(int opcode, String type) {
+                        if (opcode == Opcodes.NEW && isLoadingRenderer(type)) {
+                            super.visitTypeInsn(opcode, CUSTOM_WORLD_RENDERER);
+                        } else {
+                            super.visitTypeInsn(opcode, type);
+                        }
+                    }
+
+                    @Override
+                    public void visitMethodInsn(int opcode, String owner, String invokedName, String invokedDescriptor,
+                        boolean isInterface) {
+                        if (opcode == Opcodes.INVOKESPECIAL && "<init>".equals(invokedName)
+                            && isLoadingRenderer(owner)) {
+                            super.visitMethodInsn(opcode, CUSTOM_WORLD_RENDERER, invokedName, invokedDescriptor,
+                                isInterface);
+                        } else {
+                            super.visitMethodInsn(opcode, owner, invokedName, invokedDescriptor, isInterface);
+                        }
+                    }
+                };
+            }
+        };
+        reader.accept(visitor, 0);
+        return writer.toByteArray();
+    }
+
+    private static boolean isLoadingRenderer(String internalName) {
+        return LOADING_RENDERER_DEOBF.equals(internalName) || LOADING_RENDERER_OBF.equals(internalName);
     }
 
     private static byte[] transformSplashProgress(byte[] before) {

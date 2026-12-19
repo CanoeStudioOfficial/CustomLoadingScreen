@@ -4,6 +4,7 @@ This is the complete reference for CustomLoadingScreen (CLS) JSON loading screen
 
 > Current behaviour you must keep in mind:
 > - `general.screen_config` is empty by default and `general.use_custom` is `true`, so CLS does not take over the loading screen and Forge's original screen is used.
+> - The in-game screen shown when entering a world is controlled by `general.world_loading_screen` (enabled by default and drawing the built-in terrain screenshot background).
 > - The jar ships no configuration templates; all examples live only in [docs/examples](examples) and must be copied into `config/customloadingscreen/` before use.
 > - JSON text is read once at startup and cached. Restart the game after editing a file.
 
@@ -33,6 +34,7 @@ Runtime options live in `config/customloadingscreen.cfg` (Forge configuration fo
 | --- | --- | --- |
 | `general.use_custom` | `true` | Whether CLS may take over the loading screen. When `false`, Forge's original screen is always used. |
 | `general.screen_config` | empty string | Configuration name to load. Empty means the vanilla/Forge screen. |
+| `general.world_loading_screen` | `true` | Whether to use the built-in terrain screenshot background while entering a world (`Loading world`, `Downloading terrain`). |
 | `general.random_configs` | empty list | When `screen_config=builtin/random`, one entry is picked at random on each launch. Entries are used verbatim, so local files must be written as `config:name`. |
 | `general.smooth_init` | `true` | Briefly sleeps at every mod loading stage so configurations that depend on receiving all stages behave better. |
 | `general.fps_limit` | `75` | Target frame rate for the custom screen; allowed range `2` to `300`. |
@@ -1355,7 +1357,7 @@ general {
 }
 ```
 
-Then restart. Pointing `screen_config` at a missing file does not silently restore vanilla; it shows the CLS simple fallback. To truly restore vanilla, clear the value or disable `use_custom`.
+Then restart. Pointing `screen_config` at a missing file does not silently restore vanilla; it shows the CLS simple fallback. To truly restore vanilla, clear the value or disable `use_custom`. These options only affect the startup splash; set `general.world_loading_screen=false` to also restore Forge's in-game loading screen.
 
 ### 11.4 Switching to Canoe custom frames
 

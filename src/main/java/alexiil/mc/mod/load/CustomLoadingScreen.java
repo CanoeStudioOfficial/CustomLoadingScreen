@@ -16,6 +16,7 @@ import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import alexiil.mc.mod.load.frame.FrameDisplayer;
 import alexiil.mc.mod.load.mojang.AnimatedMojangConfig;
 import alexiil.mc.mod.load.render.MainSplashRenderer;
+import alexiil.mc.mod.load.world.WorldLoadingScreenHandler;
 
 @Mod(
     //
@@ -31,6 +32,7 @@ public class CustomLoadingScreen {
     private static final Property PROP_USE_CUSTOM;
     // private static final Property PROP_DARK_MODE;
     private static final Property PROP_CONFIG;
+    private static final Property PROP_WORLD_LOADING_SCREEN;
     private static final Property PROP_CONFIG_RANDOMS;
     private static final Property PROP_WAIT;
     private static final Property PROP_FPS_LIMIT;
@@ -43,6 +45,7 @@ public class CustomLoadingScreen {
     public static final boolean darkMode;
     public static final boolean debugResourceLoading;
     public static final String customConfigPath;
+    public static final boolean worldLoadingScreen;
     public static final int fpsLimit;
     public static final int textureClearInterval;
 
@@ -74,6 +77,14 @@ public class CustomLoadingScreen {
 
         String[] defaultRandoms = new String[0];
         PROP_CONFIG_RANDOMS = CONFIG.get("general", "random_configs", defaultRandoms);
+
+        PROP_WORLD_LOADING_SCREEN = CONFIG.get("general", "world_loading_screen", true);
+        PROP_WORLD_LOADING_SCREEN.setComment(
+            "Use the built-in terrain background animation while entering a world (singleplayer 'Loading world'"
+                + " and multiplayer terrain download)."
+                + "\nSet to false to keep Forge's original in-game loading screen."
+        );
+        worldLoadingScreen = PROP_WORLD_LOADING_SCREEN.getBoolean();
 
         PROP_WAIT = CONFIG.get("general", "smooth_init", true);
         PROP_WAIT.setComment(
@@ -187,6 +198,7 @@ public class CustomLoadingScreen {
     @EventHandler
     public static void preInit(FMLPreInitializationEvent event) {
         MinecraftForge.EVENT_BUS.register(CustomLoadingScreen.class);
+        MinecraftForge.EVENT_BUS.register(new WorldLoadingScreenHandler());
         if (Boolean.getBoolean("custom_loading_screen.add_a_100_second_startup_delay")) {
             CLSLog.info("Sleeping for 100 seconds because the system property 'custom_loading_screen.add_a_100_second_startup_delay' is set to true.");
             for (int i = 0; i < 100; i++) {
