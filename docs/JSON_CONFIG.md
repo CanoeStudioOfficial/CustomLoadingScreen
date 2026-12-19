@@ -35,6 +35,7 @@ CLS 的运行时选项位于 `config/customloadingscreen.cfg`（Forge 配置格�
 | `general.use_custom` | `true` | 是否允许 CLS 接管加载界面。设为 `false` 时始终使用 Forge 原版加载界面。 |
 | `general.screen_config` | 空字符串 | 要加载的配置名。为空时使用 Forge 原版加载界面。 |
 | `general.world_loading_screen` | `true` | 进入世界（`Loading world`、`Downloading terrain`）时是否使用内置的地形截图背景加载界面。 |
+| `general.world_loading_background` | `customloadingscreen:textures/loading/backgrounds/#.jpg` | 世界加载背景的图片路径。`#` 会被替换为 `1`、`2`、`3`…，遇到第一张缺失图片就停止；不含 `#` 时只显示一张图。 |
 | `general.random_configs` | 空数组 | 当 `screen_config=builtin/random` 时，每次启动从中随机选择一个配置名。数组元素按原样使用，本地文件需要写成 `config:xxx`。 |
 | `general.smooth_init` | `true` | 在每个 mod 加载阶段短暂休眠，便于依赖完整加载阶段的配置工作。 |
 | `general.fps_limit` | `75` | 自定义加载界面的目标帧率，允许 `2` 到 `300`。 |
@@ -56,6 +57,21 @@ CLS 的运行时选项位于 `config/customloadingscreen.cfg`（Forge 配置格�
 | 空字符串 | `useVanillaSplash()` 返回 true，Forge 原版加载画面。 |
 | `builtin/random` | 从 `random_configs` 随机取一个；数组为空时等同于空字符串，即原版画面。 |
 | 其他值 | 按第 2 节的规则解析为 `ResourceLocation` 并加载 JSON。 |
+
+世界加载界面（进入世界时）的默认背景是 jar 内的 34 张截图。换成自己的图片有两种方式，帧序号都从 `1` 开始，遇到第一张缺失图片就停止扫描：
+
+- 资源包：图片放到 `assets/<命名空间>/textures/...`，把 `world_loading_background` 设为 `<命名空间>:textures/...#.png`。
+- 本地文件：把 `1.png`、`2.png`、`3.png`… 放到 `config/customloadingscreen/backgrounds/`，把 `world_loading_background` 设为 `config:backgrounds/#.png`。
+
+例如：
+
+```ini
+general {
+    S:world_loading_background=config:backgrounds/#.png
+}
+```
+
+设置 `general.world_loading_screen=false` 可以完全关闭这个世界加载界面，恢复 Forge 原版。
 
 ### 1.2 启动流程
 

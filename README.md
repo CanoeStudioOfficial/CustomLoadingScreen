@@ -9,7 +9,7 @@ Custom loading screens are defined with JSON files. See the documentation and ex
 
 Leave `general.screen_config` empty in `config/customloadingscreen.cfg` to keep the vanilla/Forge loading screen.
 
-While entering a world, CLS replaces the in-game loading screen with a terrain screenshot slideshow (`general.world_loading_screen=true`, enabled by default); set it to `false` to keep Forge's original loading screen.
+While entering a world, CLS replaces the in-game loading screen with a terrain screenshot slideshow (`general.world_loading_screen=true`, enabled by default); set it to `false` to keep Forge's original loading screen. Point `general.world_loading_background` at your own images, for example `config:backgrounds/#.png` after placing `1.png`, `2.png`, ... into `config/customloadingscreen/backgrounds/`.
 
 Optionally, the `animation` category in the same config plays a full-screen frame intro before the loading screen (SplashAnimation-style, no extra mod needed).
 

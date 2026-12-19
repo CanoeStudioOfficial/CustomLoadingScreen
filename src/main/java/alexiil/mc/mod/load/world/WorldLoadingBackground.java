@@ -7,7 +7,9 @@ import java.awt.image.ConvolveOp;
 import java.awt.image.Kernel;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.lwjgl.opengl.GL11;
@@ -20,18 +22,22 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
+import alexiil.mc.mod.load.CLSLog;
+import alexiil.mc.mod.load.CustomLoadingScreen;
 import alexiil.mc.mod.load.render.TextureLoader;
 
 /**
  * The background used by the in-game loading screens (entering a world, downloading terrain).
  *
- * <p>It plays the bundled terrain screenshots as a looping background: every slide stays sharp for a few seconds and
- * then cross-fades into the next one through a blurred copy.</p>
+ * <p>The image list comes from {@code general.world_loading_background}. Every slide stays sharp for a few seconds
+ * and then cross-fades into the next one through a blurred copy.</p>
  */
 @SideOnly(Side.CLIENT)
 public final class WorldLoadingBackground {
 
-    private static final int FRAME_COUNT = 34;
+    /** Bundled backgrounds, used when the configured pattern is empty or matches nothing. */
+    private static final String DEFAULT_PATTERN = "customloadingscreen:textures/loading/backgrounds/#.jpg";
+    private static final int MAX_FRAMES = 1_000;
     /** How long a slide remains sharp before the next one starts to appear. */
     private static final int FRAME_HOLD_MILLIS = 5_000;
     /** Duration of the blurry cross-fade between two slides. */
@@ -40,15 +46,16 @@ public final class WorldLoadingBackground {
     private static final int BLUR_WIDTH = 160;
     private static final int BLUR_HEIGHT = 90;
 
-    private static final ResourceLocation[] FRAMES = createFrames();
     private static final Map<Integer, DynamicTexture> BLURRED_TEXTURES = new HashMap<>();
-    private static final boolean[] BLUR_FAILED = new boolean[FRAME_COUNT];
+    private static volatile ResourceLocation[] frames;
+    private static boolean[] blurFailed;
     private static int nextBlurIndex;
 
     private WorldLoadingBackground() {}
 
     public static void render(Minecraft minecraft, int width, int height) {
-        preloadNextBlurredFrame(minecraft);
+        ResourceLocation[] images = getFrames();
+        preloadNextBlurredFrame(minecraft, images);
 
         GL11.glDisable(GL11.GL_LIGHTING);
         GL11.glDisable(GL11.GL_FOG);
@@ -60,27 +67,25 @@ public final class WorldLoadingBackground {
 
         long slideDuration = FRAME_HOLD_MILLIS + TRANSITION_MILLIS;
         long animationTime = Minecraft.getSystemTime();
-        int frame = (int) ((animationTime / slideDuration) % FRAME_COUNT);
+        int frame = (int) ((animationTime / slideDuration) % images.length);
         long slideTime = animationTime % slideDuration;
 
-        if (slideTime < FRAME_HOLD_MILLIS) {
-            drawImage(minecraft, FRAMES[frame], width, height, 1.0F);
+        if (slideTime < FRAME_HOLD_MILLIS || images.length == 1) {
+            drawImage(minecraft, images[frame], width, height, 1.0F);
         } else {
-            int nextFrame = (frame + 1) % FRAME_COUNT;
+            int nextFrame = (frame + 1) % images.length;
             float transition = (float) (slideTime - FRAME_HOLD_MILLIS) / (float) TRANSITION_MILLIS;
             transition = smoothStep(transition);
             float blurAmount = (float) Math.sin(Math.PI * transition);
 
-            DynamicTexture currentBlur = getBlurredTexture(minecraft, frame);
-            DynamicTexture nextBlur = getBlurredTexture(minecraft, nextFrame);
+            DynamicTexture currentBlur = getBlurredTexture(minecraft, images, frame);
+            DynamicTexture nextBlur = getBlurredTexture(minecraft, images, nextFrame);
 
             // The two sharp images cross-fade, while their blurred copies take over in the middle of the transition.
-            drawImage(minecraft, FRAMES[frame], width, height, 1.0F - transition);
-            drawTexture(currentBlur == null ? null : currentBlur, minecraft, FRAMES[frame], width, height,
-                (1.0F - transition) * blurAmount);
-            drawImage(minecraft, FRAMES[nextFrame], width, height, transition);
-            drawTexture(nextBlur == null ? null : nextBlur, minecraft, FRAMES[nextFrame], width, height,
-                transition * blurAmount);
+            drawImage(minecraft, images[frame], width, height, 1.0F - transition);
+            drawTexture(currentBlur, minecraft, images[frame], width, height, (1.0F - transition) * blurAmount);
+            drawImage(minecraft, images[nextFrame], width, height, transition);
+            drawTexture(nextBlur, minecraft, images[nextFrame], width, height, transition * blurAmount);
         }
 
         GL11.glColor4f(1, 1, 1, 1);
@@ -96,33 +101,112 @@ public final class WorldLoadingBackground {
         return text.toString();
     }
 
-    /** Builds one low-resolution blurred copy per rendered frame so a slide change never has to wait for a decode. */
-    private static void preloadNextBlurredFrame(Minecraft minecraft) {
-        int frame = nextBlurIndex;
-        nextBlurIndex = (nextBlurIndex + 1) % FRAME_COUNT;
-        if (!BLURRED_TEXTURES.containsKey(frame) && !BLUR_FAILED[frame]) {
-            createBlurredTexture(minecraft, frame);
+    private static ResourceLocation[] getFrames() {
+        ResourceLocation[] images = frames;
+        if (images == null) {
+            images = loadFrames();
+        }
+        return images;
+    }
+
+    private static synchronized ResourceLocation[] loadFrames() {
+        if (frames != null) {
+            return frames;
+        }
+
+        String pattern = CustomLoadingScreen.worldLoadingBackground;
+        if (pattern == null || pattern.trim().isEmpty()) {
+            pattern = DEFAULT_PATTERN;
+        }
+        pattern = pattern.trim();
+
+        List<ResourceLocation> images = scan(pattern);
+        if (images.isEmpty() && !DEFAULT_PATTERN.equals(pattern)) {
+            CLSLog.warn("No loading background images match '" + pattern + "', using the bundled backgrounds.");
+            pattern = DEFAULT_PATTERN;
+            images = scan(pattern);
+        }
+        if (images.isEmpty()) {
+            CLSLog.warn("No loading background images were found at all; the loading screen will be blank.");
+            images.add(new ResourceLocation("missingno"));
+        }
+
+        blurFailed = new boolean[images.size()];
+        nextBlurIndex = 0;
+        frames = images.toArray(new ResourceLocation[0]);
+        CLSLog.info("World loading screen uses " + frames.length + " background image(s) from '" + pattern + "'.");
+        return frames;
+    }
+
+    /** Reads {@code 1}, {@code 2}, ... until the first missing index, or a single image when there is no '#'.
+     * <p>
+     * Both resource pack paths ({@code customloadingscreen:...}) and local files ({@code config:...}) work, because
+     * {@link TextureLoader} resolves them. */
+    private static List<ResourceLocation> scan(String pattern) {
+        List<ResourceLocation> images = new ArrayList<>();
+
+        if (!pattern.contains("#")) {
+            try {
+                ResourceLocation single = new ResourceLocation(pattern);
+                if (exists(single)) {
+                    images.add(single);
+                }
+            } catch (RuntimeException ignored) {
+                // An invalid name is handled like a missing one.
+            }
+            return images;
+        }
+
+        for (int i = 1; i <= MAX_FRAMES; i++) {
+            ResourceLocation location;
+            try {
+                location = new ResourceLocation(pattern.replace("#", Integer.toString(i)));
+            } catch (RuntimeException ignored) {
+                break;
+            }
+            if (!exists(location)) {
+                break;
+            }
+            images.add(location);
+        }
+        return images;
+    }
+
+    private static boolean exists(ResourceLocation location) {
+        try (InputStream stream = TextureLoader.openResourceStream(location)) {
+            return stream != null;
+        } catch (IOException exception) {
+            return false;
         }
     }
 
-    private static DynamicTexture getBlurredTexture(Minecraft minecraft, int frame) {
+    /** Builds one low-resolution blurred copy per rendered frame so a slide change never has to wait for a decode. */
+    private static void preloadNextBlurredFrame(Minecraft minecraft, ResourceLocation[] images) {
+        int frame = nextBlurIndex % images.length;
+        nextBlurIndex = (nextBlurIndex + 1) % images.length;
+        if (!BLURRED_TEXTURES.containsKey(frame) && !blurFailed[frame]) {
+            createBlurredTexture(minecraft, images, frame);
+        }
+    }
+
+    private static DynamicTexture getBlurredTexture(Minecraft minecraft, ResourceLocation[] images, int frame) {
         DynamicTexture texture = BLURRED_TEXTURES.get(frame);
-        if (texture == null && !BLUR_FAILED[frame]) {
-            texture = createBlurredTexture(minecraft, frame);
+        if (texture == null && !blurFailed[frame]) {
+            texture = createBlurredTexture(minecraft, images, frame);
         }
         return texture;
     }
 
-    private static DynamicTexture createBlurredTexture(Minecraft minecraft, int frame) {
+    private static DynamicTexture createBlurredTexture(Minecraft minecraft, ResourceLocation[] images, int frame) {
         InputStream inputStream = null;
         try {
-            inputStream = TextureLoader.openResourceStream(FRAMES[frame]);
+            inputStream = TextureLoader.openResourceStream(images[frame]);
             if (inputStream == null) {
-                throw new IOException("Missing background " + FRAMES[frame]);
+                throw new IOException("Missing background " + images[frame]);
             }
             BufferedImage source = TextureUtil.readBufferedImage(inputStream);
             if (source == null) {
-                throw new IOException("Empty background " + FRAMES[frame]);
+                throw new IOException("Empty background " + images[frame]);
             }
 
             BufferedImage reduced = new BufferedImage(BLUR_WIDTH, BLUR_HEIGHT, BufferedImage.TYPE_INT_ARGB);
@@ -143,7 +227,7 @@ public final class WorldLoadingBackground {
             BLURRED_TEXTURES.put(frame, texture);
             return texture;
         } catch (IOException | RuntimeException exception) {
-            BLUR_FAILED[frame] = true;
+            blurFailed[frame] = true;
             return null;
         } finally {
             if (inputStream != null) {
@@ -203,13 +287,5 @@ public final class WorldLoadingBackground {
     private static float smoothStep(float value) {
         value = Math.max(0.0F, Math.min(1.0F, value));
         return value * value * (3.0F - 2.0F * value);
-    }
-
-    private static ResourceLocation[] createFrames() {
-        ResourceLocation[] frames = new ResourceLocation[FRAME_COUNT];
-        for (int i = 0; i < FRAME_COUNT; ++i) {
-            frames[i] = new ResourceLocation("customloadingscreen", "textures/loading/backgrounds/" + (i + 1) + ".jpg");
-        }
-        return frames;
     }
 }

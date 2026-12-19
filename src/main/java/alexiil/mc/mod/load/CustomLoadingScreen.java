@@ -46,6 +46,7 @@ public class CustomLoadingScreen {
     public static final boolean debugResourceLoading;
     public static final String customConfigPath;
     public static final boolean worldLoadingScreen;
+    public static final String worldLoadingBackground;
     public static final int fpsLimit;
     public static final int textureClearInterval;
 
@@ -85,6 +86,17 @@ public class CustomLoadingScreen {
                 + "\nSet to false to keep Forge's original in-game loading screen."
         );
         worldLoadingScreen = PROP_WORLD_LOADING_SCREEN.getBoolean();
+
+        Property propWorldBackground = CONFIG.get("general", "world_loading_background",
+            "customloadingscreen:textures/loading/backgrounds/#.jpg");
+        propWorldBackground.setComment(
+            "Where the world loading background images come from."
+                + "\n'#' is replaced with 1, 2, 3, ... until the first missing image; without '#' a single image is used."
+                + "\nBundled images: customloadingscreen:textures/loading/backgrounds/#.jpg"
+                + "\nLocal images: put 1.png, 2.png, ... into config/customloadingscreen/ and use"
+                + " config:backgrounds/#.png"
+        );
+        worldLoadingBackground = propWorldBackground.getString().trim();
 
         PROP_WAIT = CONFIG.get("general", "smooth_init", true);
         PROP_WAIT.setComment(

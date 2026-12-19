@@ -35,6 +35,7 @@ Runtime options live in `config/customloadingscreen.cfg` (Forge configuration fo
 | `general.use_custom` | `true` | Whether CLS may take over the loading screen. When `false`, Forge's original screen is always used. |
 | `general.screen_config` | empty string | Configuration name to load. Empty means the vanilla/Forge screen. |
 | `general.world_loading_screen` | `true` | Whether to use the built-in terrain screenshot background while entering a world (`Loading world`, `Downloading terrain`). |
+| `general.world_loading_background` | `customloadingscreen:textures/loading/backgrounds/#.jpg` | Image pattern for the world loading background. `#` is replaced with `1`, `2`, `3`, ... until the first missing image; without `#` only one image is used. |
 | `general.random_configs` | empty list | When `screen_config=builtin/random`, one entry is picked at random on each launch. Entries are used verbatim, so local files must be written as `config:name`. |
 | `general.smooth_init` | `true` | Briefly sleeps at every mod loading stage so configurations that depend on receiving all stages behave better. |
 | `general.fps_limit` | `75` | Target frame rate for the custom screen; allowed range `2` to `300`. |
@@ -56,6 +57,21 @@ Special values of `screen_config`:
 | Empty string | `useVanillaSplash()` returns true; Forge's original screen is shown. |
 | `builtin/random` | Picks one entry from `random_configs`; an empty list behaves like an empty string, i.e. vanilla. |
 | Anything else | Resolved to a `ResourceLocation` using section 2 and loaded as JSON. |
+
+The world loading screen uses the 34 screenshots bundled inside the jar by default. To use your own images, both ways start numbering at `1` and scan until the first missing image:
+
+- Resource pack: place images under `assets/<namespace>/textures/...` and set `world_loading_background` to `<namespace>:textures/...#.png`.
+- Local files: place `1.png`, `2.png`, `3.png`, ... into `config/customloadingscreen/backgrounds/` and set `world_loading_background` to `config:backgrounds/#.png`.
+
+For example:
+
+```ini
+general {
+    S:world_loading_background=config:backgrounds/#.png
+}
+```
+
+Set `general.world_loading_screen=false` to disable the whole world loading screen and keep Forge's original one.
 
 ### 1.2 Startup flow
 
