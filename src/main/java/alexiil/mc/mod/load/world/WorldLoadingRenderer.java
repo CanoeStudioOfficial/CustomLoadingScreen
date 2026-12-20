@@ -1,12 +1,16 @@
 package alexiil.mc.mod.load.world;
 
+import java.lang.reflect.Field;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.LoadingScreenRenderer;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.shader.Framebuffer;
+import net.minecraft.util.MinecraftError;
 
+import net.minecraftforge.fml.common.ObfuscationReflectionHelper;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
@@ -20,11 +24,18 @@ import alexiil.mc.mod.load.CustomLoadingScreen;
 @SideOnly(Side.CLIENT)
 public class WorldLoadingRenderer extends LoadingScreenRenderer {
 
+    /** {@code Minecraft.running} is package-private; vanilla's own loading renderer lives in that package. */
+    private static final Field RUNNING_FIELD = findRunningField();
+
     private final Minecraft minecraft;
     private final Framebuffer framebuffer;
+    private final int framebufferWidth;
+    private final int framebufferHeight;
     private String message = "";
     private String currentlyDisplayedText = "";
     private long systemTime = Minecraft.getSystemTime();
+    private boolean loadingSuccess;
+    private boolean released;
 
     /*
      * Minecraft.resize() creates a fresh renderer. Keep the latest text so a resize does not briefly reset the
@@ -36,14 +47,31 @@ public class WorldLoadingRenderer extends LoadingScreenRenderer {
     public WorldLoadingRenderer(Minecraft minecraft) {
         super(minecraft);
         this.minecraft = minecraft;
-        this.framebuffer = new Framebuffer(minecraft.displayWidth, minecraft.displayHeight, false);
+        this.framebufferWidth = minecraft.displayWidth;
+        this.framebufferHeight = minecraft.displayHeight;
+        this.framebuffer = new Framebuffer(this.framebufferWidth, this.framebufferHeight, false);
         this.framebuffer.setFramebufferFilter(9728);
         this.message = lastMessage;
         this.currentlyDisplayedText = lastCurrentlyDisplayedText;
     }
 
+    public boolean matchesDisplaySize(int width, int height) {
+        return !this.released && this.framebufferWidth == width && this.framebufferHeight == height;
+    }
+
+    /** Releases the framebuffer. Only has an effect once, and the renderer must not be used afterwards. */
+    public void release() {
+        if (!this.released) {
+            this.released = true;
+            this.framebuffer.deleteFramebuffer();
+        }
+    }
+
     @Override
     public void resetProgressAndMessage(String message) {
+        this.loadingSuccess = false;
+        this.message = "";
+        lastMessage = "";
         this.currentlyDisplayedText = message;
         lastCurrentlyDisplayedText = message;
         super.resetProgressAndMessage(message);
@@ -51,6 +79,9 @@ public class WorldLoadingRenderer extends LoadingScreenRenderer {
 
     @Override
     public void displaySavingString(String message) {
+        this.loadingSuccess = true;
+        this.message = "";
+        lastMessage = "";
         this.currentlyDisplayedText = message;
         lastCurrentlyDisplayedText = message;
         super.displaySavingString(message);
@@ -69,6 +100,13 @@ public class WorldLoadingRenderer extends LoadingScreenRenderer {
     public void setLoadingProgress(int progress) {
         if (!CustomLoadingScreen.worldLoadingScreen) {
             super.setLoadingProgress(progress);
+            return;
+        }
+
+        if (!isRunning(this.minecraft)) {
+            if (!this.loadingSuccess) {
+                throw new MinecraftError();
+            }
             return;
         }
 
@@ -131,6 +169,26 @@ public class WorldLoadingRenderer extends LoadingScreenRenderer {
             Thread.yield();
         } catch (Exception ignored) {
             // Keep the vanilla renderer's best-effort yield behavior.
+        }
+    }
+
+    private static Field findRunningField() {
+        try {
+            return ObfuscationReflectionHelper.findField(Minecraft.class, "running");
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    /** Mirrors vanilla's shutdown guard; assumes the game is running if the field cannot be read. */
+    private static boolean isRunning(Minecraft minecraft) {
+        if (RUNNING_FIELD == null) {
+            return true;
+        }
+        try {
+            return RUNNING_FIELD.getBoolean(minecraft);
+        } catch (IllegalAccessException ignored) {
+            return true;
         }
     }
 }

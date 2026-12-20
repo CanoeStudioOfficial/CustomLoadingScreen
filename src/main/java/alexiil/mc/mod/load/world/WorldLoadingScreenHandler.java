@@ -3,7 +3,6 @@ package alexiil.mc.mod.load.world;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiDownloadTerrain;
 import net.minecraft.client.gui.GuiScreen;
-import net.minecraft.client.gui.GuiScreenWorking;
 
 import net.minecraftforge.client.event.GuiOpenEvent;
 import net.minecraftforge.fml.common.eventhandler.EventPriority;
@@ -29,10 +28,11 @@ public class WorldLoadingScreenHandler {
 
         GuiScreen gui = event.getGui();
 
+        // GuiDownloadTerrain is always created inline, so replacing it here cannot orphan an existing reference.
+        // GuiScreenWorking is intentionally NOT replaced: callers (resource pack downloads) keep their own
+        // reference, so its background is swapped by ClsTransformer instead.
         if (gui instanceof GuiDownloadTerrain && !(gui instanceof GuiDownloadTerrainOverride)) {
             event.setGui(new GuiDownloadTerrainOverride());
-        } else if (gui instanceof GuiScreenWorking && !(gui instanceof GuiWorkingOverride)) {
-            event.setGui(new GuiWorkingOverride());
         }
     }
 
@@ -60,8 +60,21 @@ public class WorldLoadingScreenHandler {
 
         int displayWidth = minecraft.displayWidth;
         int displayHeight = minecraft.displayHeight;
-        if (!(minecraft.loadingScreen instanceof WorldLoadingRenderer) || this.loadingScreenWidth != displayWidth
-            || this.loadingScreenHeight != displayHeight) {
+
+        if (minecraft.loadingScreen instanceof WorldLoadingRenderer) {
+            WorldLoadingRenderer current = (WorldLoadingRenderer) minecraft.loadingScreen;
+            if (current.matchesDisplaySize(displayWidth, displayHeight)) {
+                // Minecraft.resize() already created one through the transformed constructor; adopt it instead of
+                // allocating another framebuffer.
+                this.loadingScreenWidth = displayWidth;
+                this.loadingScreenHeight = displayHeight;
+                return;
+            }
+            current.release();
+        }
+
+        if (this.loadingScreenWidth != displayWidth || this.loadingScreenHeight != displayHeight
+            || !(minecraft.loadingScreen instanceof WorldLoadingRenderer)) {
             minecraft.loadingScreen = new WorldLoadingRenderer(minecraft);
             this.loadingScreenWidth = displayWidth;
             this.loadingScreenHeight = displayHeight;

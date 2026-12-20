@@ -37,6 +37,9 @@ public class ClsTransformer implements IClassTransformer, Opcodes {
     private static final String OWNER_ASM_CALLBACKS;
 
     private static final String MC_FONT_RENDERER = "net.minecraft.client.gui.FontRenderer";
+    private static final String GUI_SCREEN_WORKING = "net.minecraft.client.gui.GuiScreenWorking";
+    private static final String GUI_SCREEN = "net/minecraft/client/gui/GuiScreen";
+    private static final String GUI_BACKGROUND_HELPER = "alexiil/mc/mod/load/world/WorldLoadingGuiHelper";
 
     private static final String MINECRAFT_DEOBF = "net.minecraft.client.Minecraft";
     private static final String MINECRAFT_OBF = "bib";
@@ -75,7 +78,47 @@ public class ClsTransformer implements IClassTransformer, Opcodes {
         if (transformedName.equals(MC_FONT_RENDERER)) {
             return transformFontRenderer(basicClass);
         }
+        if (transformedName.equals(GUI_SCREEN_WORKING)) {
+            return transformGuiScreenWorking(basicClass);
+        }
         return basicClass;
+    }
+
+    /**
+     * Replaces {@code GuiScreenWorking.drawScreen}'s dark default background with {@link
+     * alexiil.mc.mod.load.world.WorldLoadingBackground}.
+     *
+     * <p>The screen instance itself is kept, because callers like resource pack downloads hold their own reference
+     * and would otherwise stop receiving progress updates.</p>
+     */
+    private static byte[] transformGuiScreenWorking(byte[] before) {
+        ClassReader reader = new ClassReader(before);
+        ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+        ClassVisitor visitor = new ClassVisitor(Opcodes.ASM5, writer) {
+            @Override
+            public MethodVisitor visitMethod(int access, String methodName, String descriptor, String signature,
+                String[] exceptions) {
+                MethodVisitor parent = super.visitMethod(access, methodName, descriptor, signature, exceptions);
+                if (!"(IIF)V".equals(descriptor)) {
+                    return parent;
+                }
+                return new MethodVisitor(Opcodes.ASM5, parent) {
+                    @Override
+                    public void visitMethodInsn(int opcode, String owner, String invokedName, String invokedDescriptor,
+                        boolean isInterface) {
+                        // drawScreen only contains a single no-argument call: drawDefaultBackground().
+                        if (opcode == Opcodes.INVOKEVIRTUAL && "()V".equals(invokedDescriptor)) {
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC, GUI_BACKGROUND_HELPER, "drawWorkingBackground",
+                                "(L" + GUI_SCREEN + ";)V", false);
+                        } else {
+                            super.visitMethodInsn(opcode, owner, invokedName, invokedDescriptor, isInterface);
+                        }
+                    }
+                };
+            }
+        };
+        reader.accept(visitor, 0);
+        return writer.toByteArray();
     }
 
     /** Replaces the hard-coded {@code new LoadingScreenRenderer()} calls (constructor and resize path) so world
