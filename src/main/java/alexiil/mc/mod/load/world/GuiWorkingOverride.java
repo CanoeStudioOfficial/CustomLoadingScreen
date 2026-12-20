@@ -53,10 +53,8 @@ public class GuiWorkingOverride extends GuiScreenWorking {
 
         WorldLoadingBackground.render(this.mc, this.width, this.height);
         int textY = this.height / 2 - 20;
-        this.drawCenteredString(this.fontRenderer, WorldLoadingBackground.getAnimatedLoadingText(), this.width / 2,
-            textY, 0xFFFFFF);
         this.drawCenteredString(this.fontRenderer, this.stage.isEmpty() ? this.title : this.stage, this.width / 2,
-            textY + 16, 0xFFFFFF);
-        this.drawCenteredString(this.fontRenderer, this.progress + "%", this.width / 2, textY + 32, 0xFFFFFF);
+            textY + 4, 0xFFFFFF);
+        this.drawCenteredString(this.fontRenderer, this.progress + "%", this.width / 2, textY + 20, 0xFFFFFF);
     }
 }

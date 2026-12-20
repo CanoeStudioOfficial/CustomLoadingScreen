@@ -42,7 +42,6 @@ public final class WorldLoadingBackground {
     private static final int FRAME_HOLD_MILLIS = 5_000;
     /** Duration of the blurry cross-fade between two slides. */
     private static final int TRANSITION_MILLIS = 1_400;
-    private static final int DOT_ANIMATION_MILLIS = 350;
     private static final int BLUR_WIDTH = 160;
     private static final int BLUR_HEIGHT = 90;
 
@@ -90,15 +89,6 @@ public final class WorldLoadingBackground {
 
         GL11.glColor4f(1, 1, 1, 1);
         GL11.glEnable(GL11.GL_TEXTURE_2D);
-    }
-
-    public static String getAnimatedLoadingText() {
-        int dots = (int) ((Minecraft.getSystemTime() / DOT_ANIMATION_MILLIS) % 4);
-        StringBuilder text = new StringBuilder("Loading");
-        for (int i = 0; i < dots; ++i) {
-            text.append('.');
-        }
-        return text.toString();
     }
 
     private static ResourceLocation[] getFrames() {

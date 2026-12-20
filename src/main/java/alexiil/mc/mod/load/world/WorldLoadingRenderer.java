@@ -111,17 +111,14 @@ public class WorldLoadingRenderer extends LoadingScreenRenderer {
 
         String detailText = this.message.isEmpty() ? this.currentlyDisplayedText : this.message;
         int textY = height / 2 - 12;
-        String loadingText = WorldLoadingBackground.getAnimatedLoadingText();
-        this.minecraft.fontRenderer.drawStringWithShadow(loadingText,
-            (width - this.minecraft.fontRenderer.getStringWidth(loadingText)) / 2.0F, textY, 0xFFFFFF);
         if (!detailText.isEmpty()) {
             this.minecraft.fontRenderer.drawStringWithShadow(detailText,
-                (width - this.minecraft.fontRenderer.getStringWidth(detailText)) / 2.0F, textY + 14.0F, 0xFFFFFF);
+                (width - this.minecraft.fontRenderer.getStringWidth(detailText)) / 2.0F, textY, 0xFFFFFF);
         }
         String progressText = progress < 0 ? "" : progress + "%";
         if (!progressText.isEmpty()) {
             this.minecraft.fontRenderer.drawStringWithShadow(progressText,
-                (width - this.minecraft.fontRenderer.getStringWidth(progressText)) / 2.0F, textY + 28.0F, 0xFFFFFF);
+                (width - this.minecraft.fontRenderer.getStringWidth(progressText)) / 2.0F, textY + 14.0F, 0xFFFFFF);
         }
 
         this.framebuffer.unbindFramebuffer();
